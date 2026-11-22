@@ -26,6 +26,7 @@ image = { version = "0.25.10", default-features = false, features = ["bmp", "gif
 indicatif = "0.18"
 libc = "0.2"
 libz-sys = { version = "1", default-features = false, features = ["static"] }
+# When upgrading ONNX Runtime, follow the dependency policy workflow in compliance/README.md.
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-native"] }
 # rendered-line-info sizes notifications by how their text wraps
 ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
