@@ -129,4 +129,34 @@ mod tests {
   fn encodes_osc52() {
     assert_eq!(osc52_copy("/a b.jpg"), "\x1b]52;c;L2EgYi5qcGc=\x07");
   }
+
+  /// Runs a shell command in place of `kitten`.
+  #[cfg(unix)]
+  fn run_shell(command: &str, timeout: Option<Duration>) -> Result<String, String> {
+    run_kitten(Path::new("/bin/sh"), &["-c", command], timeout)
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn returns_what_kitten_prints() {
+    assert_eq!(run_shell("echo 'name: kitty'; echo noise >&2", None).unwrap(), "name: kitty\n");
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn reports_why_kitten_failed() {
+    assert_eq!(run_shell("echo ' permission denied ' >&2; exit 1", None).unwrap_err(), "permission denied");
+    let silent = run_shell("exit 3", None).unwrap_err();
+    assert!(silent.starts_with("kitten exited with") && silent.contains('3'), "{silent}");
+    assert!(run_kitten(Path::new("/nonexistent/kitten"), &[], None).is_err());
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn stops_a_kitten_that_does_not_respond_in_time() {
+    let started = Instant::now();
+    let error = run_shell("exec sleep 60", Some(Duration::from_millis(50))).unwrap_err();
+    assert_eq!(error, "Kitty did not respond in time");
+    assert!(started.elapsed() < Duration::from_secs(30));
+  }
 }
