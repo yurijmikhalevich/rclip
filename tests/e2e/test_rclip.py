@@ -63,7 +63,11 @@ def _assert_output_snapshot(
   capfd: pytest.CaptureFixture[str],
 ):
   out, _ = capfd.readouterr()
-  snapshot_path = Path(__file__).parent / "output_snapshots" / f"{request.node.name}.txt"
+  # The Rust version resizes images differently, which moves a few scores by thousandths, so the
+  # Python version keeps its own snapshots of the outputs that differ.
+  snapshot_path = Path(__file__).parent / "python_output_snapshots" / f"{request.node.name}.txt"
+  if not snapshot_path.exists():
+    snapshot_path = Path(__file__).parent / "output_snapshots" / f"{request.node.name}.txt"
   snapshot = (
     out.replace(str(images_dir) + os.path.sep, "<test_images_dir>")
     .replace("./", "<test_images_dir>")
