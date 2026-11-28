@@ -49,11 +49,10 @@ impl ModelFiles {
     if self.missing().is_some() {
       let hub = Hub::new()?;
       // rclip processes sharing a data directory or download cache take turns, so that each one
-      // downloads only what is still missing and never sees another one's partial files.
-      let lock_dir = hub.cache_dir.clone().unwrap_or_else(|| self.datadir.clone());
-      fs::create_dir_all(&lock_dir)?;
-      let lock = fs::File::create(lock_dir.join("download.lock"))?;
-      lock.lock()?;
+      // downloads only what is still missing and never sees another one's partial files. Locking
+      // the data directory before the cache keeps them from deadlocking.
+      let _datadir_lock = lock(&self.datadir.join("download.lock"))?;
+      let _cache_lock = hub.cache_dir.as_ref().map(|cache_dir| lock(&cache_dir.join("cache.lock"))).transpose()?;
       if let Some((missing, missing_package)) = self.missing() {
         self.download(&hub, &missing, missing_package)?;
       }
@@ -218,6 +217,14 @@ impl Hub {
     fs::rename(&partial, target)?;
     Ok(())
   }
+}
+
+/// Waits for an exclusive lock on `path`, which is released when the returned file is closed.
+fn lock(path: &Path) -> Result<fs::File> {
+  fs::create_dir_all(path.parent().expect("lock files live in a directory"))?;
+  let file = fs::File::create(path).with_context(|| format!("cannot write {}", path.display()))?;
+  file.lock().with_context(|| format!("cannot lock {}", path.display()))?;
+  Ok(file)
 }
 
 fn partial_path(target: &Path) -> PathBuf {
