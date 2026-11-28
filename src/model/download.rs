@@ -46,54 +46,67 @@ impl ModelFiles {
 
   /// Downloads whatever model files are missing, showing a single progress bar for all of them.
   pub fn ensure_downloaded(&self) -> Result<()> {
-    let mut missing: Vec<String> = Vec::new();
-    let mut missing_package = false;
-    for (path, relative) in [
-      (self.visual(), format!("{MODEL_SUBDIR}/{VISUAL_ONNX}")),
-      (self.textual(), format!("{MODEL_SUBDIR}/{TEXTUAL_ONNX}")),
-      (self.tokenizer_vocab(), TOKENIZER_VOCAB.to_string()),
-    ] {
-      if !path.is_file() {
-        missing.push(relative);
-      }
-    }
-    if use_coreml_for_visual_index() && !self.visual_coreml().is_dir() {
-      missing_package = true;
-    }
-    missing.extend(LEGAL_FILES.iter().filter(|name| !self.datadir.join(name).is_file()).map(|name| name.to_string()));
-
-    if !missing.is_empty() || missing_package {
+    if self.missing().is_some() {
       let hub = Hub::new()?;
-      let files = hub.list_files()?;
-      let package_prefix = format!("{MODEL_SUBDIR}/{VISUAL_COREML}/");
-      let package_files: Vec<&RepoFile> = if missing_package {
-        files.iter().filter(|file| file.path.starts_with(&package_prefix)).collect()
-      } else {
-        vec![]
-      };
-      let wanted: Vec<&RepoFile> = files.iter().filter(|file| missing.contains(&file.path)).collect();
-      let total = wanted.iter().chain(&package_files).map(|file| file.size).sum();
-      let progress = progress_bar(total);
-      for file in wanted {
-        hub.fetch(file, &self.datadir.join(&file.path), &progress)?;
+      // rclip processes sharing a data directory or download cache take turns, so that each one
+      // downloads only what is still missing and never sees another one's partial files.
+      let lock_dir = hub.cache_dir.clone().unwrap_or_else(|| self.datadir.clone());
+      fs::create_dir_all(&lock_dir)?;
+      let lock = fs::File::create(lock_dir.join("download.lock"))?;
+      lock.lock()?;
+      if let Some((missing, missing_package)) = self.missing() {
+        self.download(&hub, &missing, missing_package)?;
       }
-      if missing_package {
-        // Download the package into a staging directory so that an interrupted download is never
-        // mistaken for a complete package.
-        let staging = self.visual_coreml().with_extension("mlpackage.incomplete");
-        fs::remove_dir_all(&staging).ok();
-        for file in package_files {
-          hub.fetch(file, &staging.join(&file.path[package_prefix.len()..]), &progress)?;
-        }
-        fs::rename(&staging, self.visual_coreml())?;
-      }
-      progress.finish_and_clear();
     }
 
     #[cfg(target_os = "macos")]
     if use_coreml_for_visual_index() {
       super::coreml::ensure_compiled(&self.visual_coreml())?;
     }
+    Ok(())
+  }
+
+  /// The missing files and whether the Core ML package is missing, or `None` if nothing is.
+  fn missing(&self) -> Option<(Vec<String>, bool)> {
+    let mut missing: Vec<String> = [
+      (self.visual(), format!("{MODEL_SUBDIR}/{VISUAL_ONNX}")),
+      (self.textual(), format!("{MODEL_SUBDIR}/{TEXTUAL_ONNX}")),
+      (self.tokenizer_vocab(), TOKENIZER_VOCAB.to_string()),
+    ]
+    .into_iter()
+    .filter(|(path, _)| !path.is_file())
+    .map(|(_, relative)| relative)
+    .collect();
+    missing.extend(LEGAL_FILES.iter().filter(|name| !self.datadir.join(name).is_file()).map(|name| name.to_string()));
+    let missing_package = use_coreml_for_visual_index() && !self.visual_coreml().is_dir();
+    (!missing.is_empty() || missing_package).then_some((missing, missing_package))
+  }
+
+  fn download(&self, hub: &Hub, missing: &[String], missing_package: bool) -> Result<()> {
+    let files = hub.list_files()?;
+    let package_prefix = format!("{MODEL_SUBDIR}/{VISUAL_COREML}/");
+    let package_files: Vec<&RepoFile> = if missing_package {
+      files.iter().filter(|file| file.path.starts_with(&package_prefix)).collect()
+    } else {
+      vec![]
+    };
+    let wanted: Vec<&RepoFile> = files.iter().filter(|file| missing.contains(&file.path)).collect();
+    let total = wanted.iter().chain(&package_files).map(|file| file.size).sum();
+    let progress = progress_bar(total);
+    for file in wanted {
+      hub.fetch(file, &self.datadir.join(&file.path), &progress)?;
+    }
+    if missing_package {
+      // Download the package into a staging directory so that an interrupted download is never
+      // mistaken for a complete package.
+      let staging = self.visual_coreml().with_extension("mlpackage.incomplete");
+      fs::remove_dir_all(&staging).ok();
+      for file in package_files {
+        hub.fetch(file, &staging.join(&file.path[package_prefix.len()..]), &progress)?;
+      }
+      fs::rename(&staging, self.visual_coreml())?;
+    }
+    progress.finish_and_clear();
     Ok(())
   }
 }
