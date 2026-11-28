@@ -173,7 +173,9 @@ impl Images {
       let slots = &mut self.slots;
       state.jobs.retain(|key| {
         let wanted = in_use.contains(key);
-        if !wanted {
+        // An earlier load of an image requested again after a clear may have transmitted it already;
+        // the eviction below deletes it.
+        if !wanted && matches!(slots.get(key), Some(Slot::Loading)) {
           slots.remove(key);
         }
         wanted
@@ -442,6 +444,24 @@ mod tests {
     assert!(!images.loaded(key.clone(), prepared()));
     assert!(matches!(images.get(&key), ImageState::Ready { id: same, .. } if same == id));
     assert_eq!(images.transmitted_bytes, 100);
+  }
+
+  #[test]
+  fn keeps_an_image_transmitted_while_its_second_load_waits() {
+    let (events, _received) = crossbeam_channel::unbounded();
+    let mut images = Images::new(events, |_, _| ());
+    // Stopped loaders leave the jobs queued.
+    images.loader.state.lock().unwrap().stop = true;
+    images.loader.wake.notify_all();
+    let key = key(Fit::Natural, (10, 10));
+    images.get(&key);
+    images.clear(&mut Vec::new()).unwrap();
+    images.get(&key);
+    let prepared = Prepared { png: b"png".to_vec(), cells: (2, 1), offset: (0, 0), decoded_bytes: 100 };
+    assert!(images.loaded(key.clone(), Ok(prepared)));
+    images.begin_frame();
+    images.end_frame();
+    assert!(matches!(images.slots.get(&key), Some(Slot::Ready { .. })));
   }
 
   #[test]
