@@ -106,12 +106,10 @@ impl Model {
     Ok(features)
   }
 
-  pub fn image_features(&self, images: &[RgbImage]) -> Result<Vec<f32>> {
-    let mut batch = Vec::with_capacity(images.len() * preprocess::TENSOR_LEN);
-    for image in images {
-      preprocess::preprocess_into(image, &mut batch);
-    }
-    let mut features = self.visual()?.run(&[images.len(), 3, 256, 256], batch)?;
+  /// Embeds the preprocessed images stored back to back in `batch`.
+  pub fn image_features(&self, batch: Vec<f32>) -> Result<Vec<f32>> {
+    let count = batch.len() / preprocess::TENSOR_LEN;
+    let mut features = self.visual()?.run(&[count, 3, 256, 256], batch)?;
     normalize_rows(&mut features);
     Ok(features)
   }
@@ -135,15 +133,16 @@ impl Model {
 
     let mut image_features = None;
     if !files.is_empty() || !urls.is_empty() {
-      let mut images = Vec::new();
+      // Each image is preprocessed as soon as it is decoded, so only one decoded image is in memory at a time.
+      let mut batch = Vec::with_capacity((urls.len() + files.len()) * preprocess::TENSOR_LEN);
       for (_, url) in &urls {
-        images.push(download_image(url)?);
+        preprocess::preprocess_into(&download_image(url)?, &mut batch);
       }
       for (_, path) in &files {
-        images.push(read_query_image(path)?);
+        preprocess::preprocess_into(&read_query_image(path)?, &mut batch);
       }
       let multipliers: Vec<f64> = urls.iter().chain(&files).map(|(multiplier, _)| *multiplier).collect();
-      image_features = Some(weighted_sum(&self.image_features(&images)?, &multipliers));
+      image_features = Some(weighted_sum(&self.image_features(batch)?, &multipliers));
     }
 
     let mut text_features = None;
