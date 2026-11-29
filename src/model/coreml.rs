@@ -24,10 +24,8 @@ pub struct CoreMlModel {
   model: Retained<MLModel>,
 }
 
-// SAFETY: MLModel predictions are thread-safe, and the model is never mutated after loading.
+// SAFETY: the model is never mutated after loading, and one thread at a time makes its predictions.
 unsafe impl Send for CoreMlModel {}
-// SAFETY: see above.
-unsafe impl Sync for CoreMlModel {}
 
 impl CoreMlModel {
   /// Loads the compiled model next to `package`, compiling the package first if needed. A compiled
