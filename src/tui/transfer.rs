@@ -108,8 +108,9 @@ pub fn copy_image_to_clipboard(filepath: &str) -> Result<(), String> {
     })
 }
 
+/// Like the Python version, empty SSH variables count as a local session.
 pub fn is_remote_session() -> bool {
-  std::env::var_os("SSH_CONNECTION").is_some() || std::env::var_os("SSH_TTY").is_some()
+  ["SSH_CONNECTION", "SSH_TTY"].into_iter().any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
 }
 
 /// Downloads the original image to `~/Downloads` on the machine running Kitty.
