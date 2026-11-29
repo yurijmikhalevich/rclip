@@ -53,7 +53,8 @@ impl Run {
       .expect("rclip runs")
   }
 
-  /// Runs rclip and returns its stdout with the image directory replaced by a placeholder.
+  /// Runs rclip and returns its stdout with the image directory replaced by a placeholder, followed by its stderr
+  /// if it failed.
   fn output(&self, cwd: &Path, args: &[&str]) -> (bool, String) {
     let output = self.rclip(cwd, args);
     let stdout = String::from_utf8(output.stdout).unwrap();
@@ -63,7 +64,10 @@ impl Run {
       .replace("./", "<test_images_dir>")
       .replace(std::path::MAIN_SEPARATOR, "/")
       .replace("\r\n", "\n");
-    (output.status.success(), normalized)
+    if !output.status.success() {
+      return (false, normalized + &String::from_utf8_lossy(&output.stderr));
+    }
+    (true, normalized)
   }
 }
 
