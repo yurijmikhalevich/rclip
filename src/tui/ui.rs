@@ -401,32 +401,42 @@ fn draw_notifications(buffer: &mut Buffer, app: &App, area: Rect) {
   let width = 50.min(area.width.saturating_sub(4));
   let mut bottom = area.bottom();
   for notification in app.notifications.iter().rev() {
-    let text_width = usize::from(width.saturating_sub(4)).max(1);
-    let message_lines = notification.message.chars().count().div_ceil(text_width).max(1) as u16;
-    let height = message_lines + 3;
-    if bottom < area.y + height {
-      break;
-    }
-    let toast = Rect::new(area.right() - width - 2, bottom - height, width, height);
-    bottom -= height;
     let color = if notification.error { Color::Red } else { ACCENT };
-    Clear.render(toast, buffer);
     let block =
       Block::default().borders(Borders::ALL).border_type(BorderType::Thick).border_style(Style::default().fg(color));
     let text = vec![
       Line::styled(notification.title.clone(), Style::default().add_modifier(Modifier::BOLD)),
       Line::raw(notification.message.clone()),
     ];
-    Paragraph::new(text)
-      .wrap(Wrap { trim: false })
-      .block(block.padding(ratatui::widgets::Padding::horizontal(1)))
-      .render(toast, buffer);
+    let paragraph =
+      Paragraph::new(text).wrap(Wrap { trim: false }).block(block.padding(ratatui::widgets::Padding::horizontal(1)));
+    let height = u16::try_from(paragraph.line_count(width)).unwrap_or(u16::MAX);
+    if bottom < area.y.saturating_add(height) {
+      break;
+    }
+    let toast = Rect::new(area.right() - width - 2, bottom - height, width, height);
+    bottom -= height;
+    Clear.render(toast, buffer);
+    paragraph.render(toast, buffer);
   }
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn notifications_fit_their_wrapped_text() {
+    let (mut app, _) = App::new("~/p".into(), 100);
+    // Wrapping at the spaces needs more rows than the characters alone would fill.
+    let path = "/home/user/Pictures/Summer2024 Holiday_in_the_Alps_July_2024 IMG_20240712_183015_edited.jpg";
+    app.notify("Image is already local", path, false);
+    let area = Rect::new(0, 0, 60, 20);
+    let mut buffer = Buffer::empty(area);
+    draw_notifications(&mut buffer, &app, area);
+    let shown: String = buffer.content.iter().map(|cell| cell.symbol()).collect();
+    assert!(shown.contains("IMG_20240712_183015_edited.jpg"), "{shown}");
+  }
 
   #[test]
   fn fits_as_many_columns_as_possible() {

@@ -27,7 +27,8 @@ jpeg2k = { version = "0.10", default-features = false, features = ["openjpeg-sys
 libc = "0.2"
 libz-sys = { version = "1", default-features = false, features = ["static"] }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-native"] }
-ratatui = "0.30"
+# rendered-line-info sizes notifications by how their text wraps
+ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
 regex = "1"
 rusqlite = { version = "0.33", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
