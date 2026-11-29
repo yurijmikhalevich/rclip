@@ -15,7 +15,7 @@
 //! transaction that is committed periodically.
 
 use std::collections::HashSet;
-use std::path::MAIN_SEPARATOR;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -311,17 +311,13 @@ impl Indexer<'_> {
   /// Marks the `indexed` images under `directory` that were not found during this run as deleted.
   /// Excluded paths and unreadable directories and entries were not inspected, so their state is kept.
   fn mark_missing_images_as_deleted(&self, indexed: Vec<String>, filter: &PathFilter, directory: &str) -> Result<()> {
-    let unreadable: Vec<String> = self
-      .unreadable_dirs
-      .iter()
-      .map(|dir| format!("{}{MAIN_SEPARATOR}", dir.trim_end_matches(MAIN_SEPARATOR)))
-      .collect();
+    // Paths compare by their components, so trailing separators don't matter.
+    let unreadable: HashSet<&Path> = self.unreadable_dirs.iter().map(Path::new).collect();
     for filepath in indexed {
       if !self.seen.contains(&filepath)
         && !filter.is_excluded(&filepath, directory)
-        // an unreadable entry may be a symlink to a file, too
-        && !self.unreadable_dirs.contains(&filepath)
-        && !unreadable.iter().any(|dir| filepath.starts_with(dir.as_str()))
+        // an unreadable entry may be a directory above the image, or a symlink to the image itself
+        && !Path::new(&filepath).ancestors().any(|path| unreadable.contains(path))
       {
         self.db.mark_deleted(&filepath)?;
       }
