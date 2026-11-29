@@ -370,6 +370,11 @@ mod tests {
     symlink(locked.join("a.jpg"), root.path().join("inaccessible.jpg")).unwrap();
     symlink(outside.path().join("missing.jpg"), root.path().join("dangling.jpg")).unwrap();
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    if !fs::metadata(locked.join("a.jpg")).is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied) {
+      // A privileged user, such as root in a container, can read it anyway, so there is nothing to check.
+      fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+      return;
+    }
     let mut unreadable = Vec::new();
     walk(root.path().to_str().unwrap(), &PathFilter::new(None, false, false), |entry| {
       if let Err(WalkIssue::UnreadableDir(path, _)) = entry {
