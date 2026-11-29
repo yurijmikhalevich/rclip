@@ -318,6 +318,8 @@ fn handles_addition_and_deletion_of_images() {
       std::fs::remove_file(&self.0).ok();
     }
   }
+  // A copy left behind by an interrupted run would be indexed before the test means it to exist.
+  std::fs::remove_file(&copy).ok();
   let _cleanup = Cleanup(copy.clone());
 
   let mut combined = run.output(&nested(), &["bee"]).1;
