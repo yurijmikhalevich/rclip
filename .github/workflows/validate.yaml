@@ -6,6 +6,12 @@ on:
     branches:
       - main
 
+# A new push to a pull request cancels its outdated runs, while each run on main gets a group of its own, so
+# that every commit there is checked.
+concurrency:
+  group: validate-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     runs-on: ubuntu-22.04
