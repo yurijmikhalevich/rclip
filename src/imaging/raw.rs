@@ -11,12 +11,12 @@ use libz_sys as _;
 pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Result<RgbImage, ImageError> {
   let raw = LibRaw::open(data)?;
   // The embedded JPEG preview is usually large enough for the model input and far cheaper to
-  // decode than demosaicing the whole sensor, so prefer it and fall back to processing otherwise.
-  if let Some(jpeg) = raw.jpeg_thumbnail() {
-    let preview = super::jpeg::decode(&jpeg, max_pixels, min_side)?;
-    if preview.width.min(preview.height) >= IMAGE_SIZE {
-      return Ok(preview);
-    }
+  // decode than demosaicing the whole sensor, so prefer it and fall back to processing otherwise,
+  // including when the preview is broken.
+  if let Some(Ok(preview)) = raw.jpeg_thumbnail().map(|jpeg| super::jpeg::decode(&jpeg, max_pixels, min_side))
+    && preview.width.min(preview.height) >= IMAGE_SIZE
+  {
+    return Ok(preview);
   }
   // Processing unpacks the whole sensor, so the pixel limit applies to the sensor size.
   let (width, height) = raw.raw_size();
