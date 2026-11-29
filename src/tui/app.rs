@@ -60,11 +60,11 @@ impl Input {
     self.text.chars().count()
   }
 
-  /// Applies an editing key; returns whether the text changed, or `None` if the key is not an
+  /// Applies an editing key; returns whether the query changed, or `None` if the key is not an
   /// editing key.
   fn edit(&mut self, key: &KeyEvent) -> Option<bool> {
     let control = key.modifiers.contains(KeyModifiers::CONTROL);
-    let before = self.text.clone();
+    let before = self.query().to_string();
     match key.code {
       KeyCode::Char('a') if control => self.cursor = 0,
       KeyCode::Char('e') if control => self.cursor = self.len(),
@@ -107,7 +107,7 @@ impl Input {
       KeyCode::Backspace | KeyCode::Delete => {}
       _ => return None,
     }
-    Some(self.text != before)
+    Some(self.query() != before)
   }
 
   pub fn query(&self) -> &str {
@@ -575,6 +575,9 @@ mod tests {
     assert!(app.tick(Instant::now()).is_empty());
     let effects = app.tick(Instant::now() + DEBOUNCE);
     assert_eq!(effects, [Effect::Request(2, Request::Search("cat".into()))]);
+    // Spaces around the query don't change it, so they don't restart the search.
+    type_text(&mut app, " ");
+    assert!(app.tick(Instant::now() + DEBOUNCE).is_empty());
   }
 
   #[test]
@@ -697,8 +700,9 @@ mod tests {
     let (mut app, effects) = App::new("~/p".into(), 100);
     respond(&mut app, effects, 25, cursor());
     app.after_frame(0);
-    // The page fails after a keystroke has scheduled the next search, but before that search starts.
-    type_text(&mut app, " ");
+    // The page fails after typing has scheduled the next search, but before that search starts.
+    type_text(&mut app, "c");
+    app.on_key(key(KeyCode::Backspace));
     app.on_response(Response { generation: 1, request: Request::Browse(cursor()), outcome: Err("failed".into()) });
     let effects = app.tick(Instant::now() + DEBOUNCE);
     respond(&mut app, effects, 25, cursor());
