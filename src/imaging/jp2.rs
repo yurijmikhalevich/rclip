@@ -46,8 +46,11 @@ pub fn decode(data: &[u8], max_pixels: Option<u64>) -> Result<RgbImage, ImageErr
   }
 }
 
-/// The horizontal and vertical subsampling factors of component `index`, from the `SIZ` marker.
+/// The horizontal and vertical subsampling factors of decoded component `index`, from the `SIZ` marker.
 fn subsampling(codestream: &[u8], index: usize) -> Option<(u32, u32)> {
+  // A palette expands one codestream component into the decoded color components, which share its sampling.
+  let count = usize::from(u16::from_be_bytes(codestream.get(40..42)?.try_into().ok()?));
+  let index = index.min(count.checked_sub(1)?);
   // The component fields (Ssiz, XRsiz, YRsiz) follow the tile sizes and offsets and Csiz.
   let fields = codestream.get(42 + 3 * index..45 + 3 * index)?;
   Some((u32::from(fields[1]), u32::from(fields[2]))).filter(|&(dx, dy)| dx > 0 && dy > 0)
@@ -129,6 +132,15 @@ mod tests {
       data.extend_from_slice(&value.to_be_bytes());
     }
     data
+  }
+
+  #[test]
+  fn palette_components_share_the_sampling_of_their_codestream_component() {
+    // The tile size and offsets, Csiz = 1, one 8-bit component sampled at 1x1, then a COD marker.
+    let mut data = codestream_header(6, 4, 0, 0);
+    data.extend_from_slice(&[0; 16]);
+    data.extend_from_slice(&[0, 1, 7, 1, 1, 0xff, 0x52, 0, 12]);
+    assert_eq!((0..3).map(|index| subsampling(&data, index)).collect::<Vec<_>>(), [Some((1, 1)); 3]);
   }
 
   #[test]
