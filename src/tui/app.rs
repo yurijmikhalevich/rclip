@@ -572,12 +572,12 @@ mod tests {
     respond(&mut app, effects, 3, None);
     type_text(&mut app, "cat");
     assert_eq!(app.input.text, "cat");
-    assert!(app.tick(Instant::now()).is_empty());
-    let effects = app.tick(Instant::now() + DEBOUNCE);
-    assert_eq!(effects, [Effect::Request(2, Request::Search("cat".into()))]);
+    let deadline = app.next_deadline().unwrap();
+    assert!(app.tick(deadline - Duration::from_millis(1)).is_empty());
+    assert_eq!(app.tick(deadline), [Effect::Request(2, Request::Search("cat".into()))]);
     // Spaces around the query don't change it, so they don't restart the search.
     type_text(&mut app, " ");
-    assert!(app.tick(Instant::now() + DEBOUNCE).is_empty());
+    assert_eq!(app.next_deadline(), None);
   }
 
   #[test]
