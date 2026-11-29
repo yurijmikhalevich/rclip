@@ -127,16 +127,20 @@ const DISPLAY_BACKGROUND: u8 = 0x12;
 pub fn read_display_image(path: &str, min_side: Option<u32>) -> Result<RgbImage, ImageError> {
   let data = std::fs::read(path)?;
   let extension = file_extension(path);
+  if IMAGE_RAW_EXT.contains(&extension.as_str()) {
+    // The Python version turns a RAW file's embedded preview upright by the preview's own EXIF.
+    let (image, orientation) = raw::decode(&data, None, min_side)?;
+    return Ok(image.oriented(orientation));
+  }
   let image = decode::decode_flattened(&data, &extension, DISPLAY_BACKGROUND, min_side)?;
-  // RAW files show their embedded preview or LibRaw's output, which are already upright, and the
-  // native HEIF decoders apply the orientation themselves.
-  if IMAGE_RAW_EXT.contains(&extension.as_str()) || extension == "heic" {
+  // The native HEIF decoders and the TIFF decoding apply the orientation themselves.
+  if extension == "heic" || image::guess_format(&data).is_ok_and(|format| format == image::ImageFormat::Tiff) {
     return Ok(image);
   }
   Ok(image.oriented(orientation(&data).unwrap_or(Orientation::NoTransforms)))
 }
 
-/// The EXIF orientation of a JPEG, PNG, WebP, or TIFF image.
+/// The EXIF orientation of a JPEG, PNG, or WebP image.
 fn orientation(data: &[u8]) -> Option<Orientation> {
   ImageReader::new(Cursor::new(data)).with_guessed_format().ok()?.into_decoder().ok()?.orientation().ok()
 }
@@ -174,6 +178,13 @@ fn total_memory_bytes() -> Option<u64> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn displays_tiffs_rotated_once() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/imaging/testdata/orientation6.tif");
+    let image = read_display_image(path, None).unwrap();
+    assert_eq!((image.width, image.height, &image.pixels[..3]), (32, 64, [255, 0, 0].as_slice()));
+  }
 
   #[test]
   fn turns_panics_into_errors() {

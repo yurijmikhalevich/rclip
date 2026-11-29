@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use image::{DynamicImage, ImageFormat, ImageReader};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 
 use super::{IMAGE_RAW_EXT, ImageError, RgbImage, check_pixel_limit, heif, jp2, jpeg, raw};
 
@@ -58,7 +58,8 @@ fn decode_special(
   min_side: Option<u32>,
 ) -> Result<RgbImage, ImageError> {
   if IMAGE_RAW_EXT.contains(&extension) {
-    raw::decode(data, max_pixels, min_side)
+    // Like the Python version, the model sees a RAW preview as stored, without its EXIF orientation.
+    raw::decode(data, max_pixels, min_side).map(|(image, _)| image)
   } else if extension == "heic" && heif::is_supported() {
     heif::decode(data, max_pixels, min_side)
   } else if jp2::is_jp2(data) {
@@ -76,7 +77,14 @@ fn decode_generic(data: &[u8], format: ImageFormat, max_pixels: Option<u64>) -> 
   check_pixel_limit(width, height, max_pixels)?;
   let mut reader = reader();
   reader.no_limits();
-  reader.decode().map_err(ImageError::decode)
+  let mut decoder = reader.into_decoder().map_err(ImageError::decode)?;
+  // Pillow turns TIFFs upright while loading them, but leaves other formats' orientation to the caller.
+  let orientation = (format == ImageFormat::Tiff).then(|| decoder.orientation().ok()).flatten();
+  let mut image = DynamicImage::from_decoder(decoder).map_err(ImageError::decode)?;
+  if let Some(orientation) = orientation {
+    image.apply_orientation(orientation);
+  }
+  Ok(image)
 }
 
 /// Composites RGBA pixels over an opaque gray background.
@@ -133,6 +141,15 @@ fn to_rgb(image: DynamicImage) -> RgbImage {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn turns_tiffs_upright_like_pillow() {
+    // 64x32 pixels, red on the left and blue on the right, tagged to be rotated 90° clockwise.
+    let image = decode(include_bytes!("testdata/orientation6.tif"), "tif", None, None).unwrap();
+    assert_eq!((image.width, image.height), (32, 64));
+    let pixel = |x: u32, y: u32| &image.pixels[((y * image.width + x) * 3) as usize..][..3];
+    assert_eq!((pixel(16, 8), pixel(16, 56)), ([255, 0, 0].as_slice(), [0, 0, 255].as_slice()));
+  }
 
   #[test]
   fn flattens_transparency_onto_the_background() {
