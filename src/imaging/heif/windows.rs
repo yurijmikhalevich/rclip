@@ -94,6 +94,8 @@ fn decode_with_com(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) 
     }
     let mut rgba = vec![0u8; width as usize * height as usize * 4];
     converter.CopyPixels(std::ptr::null(), width * 4, &mut rgba).map_err(wic("decode the HEIF pixels"))?;
-    Ok(RgbImage::from_rgba(width, height, &rgba))
+    // Like Pillow, drop the alpha channel without compositing.
+    let pixels = rgba.as_chunks::<4>().0.iter().flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect();
+    Ok(RgbImage { width, height, pixels })
   }
 }

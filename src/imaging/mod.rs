@@ -44,15 +44,6 @@ impl RgbImage {
     Self { width, height, pixels: luma.iter().flat_map(|&value| [value; 3]).collect() }
   }
 
-  /// Drops the alpha channel without compositing, like Pillow's RGBA to RGB conversion.
-  pub fn from_rgba(width: u32, height: u32, rgba: &[u8]) -> Self {
-    Self {
-      width,
-      height,
-      pixels: rgba.as_chunks::<4>().0.iter().flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect(),
-    }
-  }
-
   pub fn png(&self) -> image::ImageResult<Vec<u8>> {
     let mut png = Vec::new();
     let encoder = image::codecs::png::PngEncoder::new(&mut png);
