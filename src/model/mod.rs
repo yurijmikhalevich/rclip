@@ -209,12 +209,6 @@ fn download_image(url: &str) -> Result<RgbImage, QueryError> {
   {
     return Err(QueryError::Other(anyhow::anyhow!("Avoiding download of large ({length} byte) file.")));
   }
-  let content_type = response
-    .headers()
-    .get("content-type")
-    .and_then(|value| value.to_str().ok())
-    .map(|value| value.split(';').next().unwrap_or("").trim().to_ascii_lowercase())
-    .unwrap_or_default();
   let data = response
     .body_mut()
     .with_config()
@@ -222,11 +216,7 @@ fn download_image(url: &str) -> Result<RgbImage, QueryError> {
     .read_to_vec()
     .with_context(|| format!("cannot download {url}"))?;
   let url_path = url.split(['?', '#']).next().unwrap_or(url);
-  let mut extension = imaging::file_extension(url_path);
-  if content_type == "image/heic" || content_type == "image/heif" {
-    extension = "heic".into();
-  }
-  imaging::decode(&data, &extension, None, None).map_err(|error| match error {
+  imaging::decode(&data, &imaging::file_extension(url_path), None, None).map_err(|error| match error {
     ImageError::Unidentified => QueryError::NotAnImage(url.to_string()),
     ImageError::TooLarge { .. } => QueryError::TooLarge,
     error => QueryError::Other(anyhow::anyhow!("cannot decode {url}: {error}")),

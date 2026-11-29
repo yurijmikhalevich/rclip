@@ -7,9 +7,8 @@ use super::{IMAGE_RAW_EXT, ImageError, RgbImage, check_pixel_limit, heif, jp2, j
 
 /// Decodes an encoded image into upright RGB pixels.
 ///
-/// Like Pillow, the format is detected from the file contents, with two exceptions inherited from
-/// the Python version: RAW files are selected by `extension` and decoded with LibRaw, and `.heic`
-/// files are decoded with the operating system's codec.
+/// Like Pillow, the format is detected from the file contents, except that RAW files are selected by `extension`:
+/// most RAW formats are TIFF files underneath, so their contents can't tell them apart from TIFFs.
 ///
 /// `max_pixels` of `None` disables the decompression-bomb cap. `min_side` lets the JPEG and HEIF
 /// decoders downscale while decoding, which skips most of the work for camera-sized photos, as long
@@ -20,9 +19,12 @@ pub fn decode(
   max_pixels: Option<u64>,
   min_side: Option<u32>,
 ) -> Result<RgbImage, ImageError> {
-  match generic_format(data, extension) {
-    Some(format) => Ok(to_rgb(decode_generic(data, format, max_pixels)?)),
-    None => decode_special(data, extension, max_pixels, min_side),
+  match format(data, extension)? {
+    Format::Raw => raw::decode(data, max_pixels, min_side),
+    Format::Heif => heif::decode(data, max_pixels, min_side),
+    Format::Jp2 => jp2::decode(data, max_pixels),
+    Format::Jpeg => jpeg::decode(data, max_pixels, min_side).map(|image| image.oriented(super::orientation(data))),
+    Format::Generic(format) => Ok(to_rgb(decode_generic(data, format, max_pixels)?)),
   }
 }
 
@@ -34,41 +36,38 @@ pub fn decode_flattened(
   background: u8,
   min_side: Option<u32>,
 ) -> Result<RgbImage, ImageError> {
-  match generic_format(data, extension) {
-    Some(format) => {
+  match format(data, extension)? {
+    Format::Generic(format) => {
       let image = decode_generic(data, format, None)?;
       if image.color().has_alpha() { Ok(flatten(&image.into_rgba8(), background)) } else { Ok(to_rgb(image)) }
     }
-    None => decode_special(data, extension, None, min_side),
+    _ => decode(data, extension, None, min_side),
   }
 }
 
-/// The format of images decoded by the `image` crate, or `None` for the ones with dedicated
-/// decoders.
-fn generic_format(data: &[u8], extension: &str) -> Option<ImageFormat> {
-  if IMAGE_RAW_EXT.contains(&extension) || (extension == "heic" && heif::is_supported()) || jp2::is_jp2(data) {
-    return None;
-  }
-  image::guess_format(data).ok().filter(|format| *format != ImageFormat::Jpeg)
+/// The decoder an image needs.
+enum Format {
+  Raw,
+  Heif,
+  Jp2,
+  Jpeg,
+  /// Decoded by the `image` crate.
+  Generic(ImageFormat),
 }
 
-fn decode_special(
-  data: &[u8],
-  extension: &str,
-  max_pixels: Option<u64>,
-  min_side: Option<u32>,
-) -> Result<RgbImage, ImageError> {
-  if IMAGE_RAW_EXT.contains(&extension) {
-    raw::decode(data, max_pixels, min_side)
-  } else if extension == "heic" && heif::is_supported() {
-    heif::decode(data, max_pixels, min_side)
+fn format(data: &[u8], extension: &str) -> Result<Format, ImageError> {
+  Ok(if IMAGE_RAW_EXT.contains(&extension) {
+    Format::Raw
+  } else if heif::is_heif(data) {
+    Format::Heif
   } else if jp2::is_jp2(data) {
-    jp2::decode(data, max_pixels)
-  } else if image::guess_format(data).is_ok_and(|format| format == ImageFormat::Jpeg) {
-    jpeg::decode(data, max_pixels, min_side).map(|image| image.oriented(super::orientation(data)))
+    Format::Jp2
   } else {
-    Err(ImageError::Unidentified)
-  }
+    match image::guess_format(data).map_err(|_| ImageError::Unidentified)? {
+      ImageFormat::Jpeg => Format::Jpeg,
+      format => Format::Generic(format),
+    }
+  })
 }
 
 fn decode_generic(data: &[u8], format: ImageFormat, max_pixels: Option<u64>) -> Result<DynamicImage, ImageError> {
@@ -123,6 +122,13 @@ mod tests {
   fn flattens_transparency_onto_the_background() {
     let rgba = image::RgbaImage::from_raw(2, 1, vec![255, 0, 0, 255, 255, 255, 255, 0]).unwrap();
     assert_eq!(flatten(&rgba, 0x12).pixels, [255, 0, 0, 0x12, 0x12, 0x12]);
+  }
+
+  #[cfg(target_os = "macos")]
+  #[test]
+  fn detects_heic_images_by_their_contents() {
+    let image = decode(include_bytes!("../../tests/e2e/images heic/bee.heic"), "jpg", None, None).unwrap();
+    assert_eq!((image.width, image.height), (384, 256));
   }
 
   #[test]
