@@ -16,8 +16,7 @@ pub fn decode(data: &[u8], max_pixels: Option<u64>) -> Result<RgbImage, ImageErr
   let image = jpeg2k::Image::from_bytes(data).map_err(ImageError::decode)?;
   let components = image.components();
   let plane = |index: usize| {
-    subsampling(codestream, index)
-      .and_then(|factors| plane(&components[index], factors, width, height))
+    plane(&components[index], width, height)
       .ok_or_else(|| ImageError::decode("a JPEG 2000 component does not cover the image"))
   };
   match components.len() {
@@ -26,7 +25,8 @@ pub fn decode(data: &[u8], max_pixels: Option<u64>) -> Result<RgbImage, ImageErr
     _ => {
       // Like Pillow, treat components as YCbCr when the color space says so, or when it is
       // unspecified and the first subsampled component is a chroma one.
-      let first_subsampled = (0..components.len()).find(|&index| subsampling(codestream, index) != Some((1, 1)));
+      let first_subsampled =
+        components.iter().position(|component| (component.width(), component.height()) != (width, height));
       let ycc = match image.color_space() {
         jpeg2k::ColorSpace::SYCC => true,
         jpeg2k::ColorSpace::Unknown | jpeg2k::ColorSpace::Unspecified => matches!(first_subsampled, Some(1 | 2)),
@@ -46,19 +46,9 @@ pub fn decode(data: &[u8], max_pixels: Option<u64>) -> Result<RgbImage, ImageErr
   }
 }
 
-/// The horizontal and vertical subsampling factors of decoded component `index`, from the `SIZ` marker.
-fn subsampling(codestream: &[u8], index: usize) -> Option<(u32, u32)> {
-  // A palette expands one codestream component into the decoded color components, which share its sampling.
-  let count = usize::from(u16::from_be_bytes(codestream.get(40..42)?.try_into().ok()?));
-  let index = index.min(count.checked_sub(1)?);
-  // The component fields (Ssiz, XRsiz, YRsiz) follow the tile sizes and offsets and Csiz.
-  let fields = codestream.get(42 + 3 * index..45 + 3 * index)?;
-  Some((u32::from(fields[1]), u32::from(fields[2]))).filter(|&(dx, dy)| dx > 0 && dy > 0)
-}
-
-/// The component's samples at the full image size, as 8-bit values. Like Pillow, subsampled
-/// components are upsampled by repeating each sample.
-fn plane(component: &jpeg2k::ImageComponent, (dx, dy): (u32, u32), width: u32, height: u32) -> Option<Vec<u8>> {
+/// The component's samples at the full image size, as 8-bit values. Subsampled components are upsampled by
+/// repeating each sample.
+fn plane(component: &jpeg2k::ImageComponent, width: u32, height: u32) -> Option<Vec<u8>> {
   // Pillow's j2k unpackers shift every sample to 8 bits after re-centering signed components.
   let precision = component.precision() as i32;
   let offset = if component.is_signed() { 1 << (precision - 1) } else { 0 };
@@ -68,9 +58,12 @@ fn plane(component: &jpeg2k::ImageComponent, (dx, dy): (u32, u32), width: u32, h
     (if shift < 0 { value >> -shift } else { value << shift }) as u8
   };
   let (samples, stride) = (component.data(), component.width() as usize);
+  // Maps a position along the image to the component sample that covers it.
+  let scale = |position: u32, size: u32, full: u32| (u64::from(position) * u64::from(size) / u64::from(full)) as usize;
   (0..height)
     .flat_map(|y| {
-      (0..width).map(move |x| samples.get((y / dy) as usize * stride + (x / dx) as usize).copied().map(to_u8))
+      let row = scale(y, component.height(), height) * stride;
+      (0..width).map(move |x| samples.get(row + scale(x, component.width(), width)).copied().map(to_u8))
     })
     .collect()
 }
@@ -132,15 +125,6 @@ mod tests {
       data.extend_from_slice(&value.to_be_bytes());
     }
     data
-  }
-
-  #[test]
-  fn palette_components_share_the_sampling_of_their_codestream_component() {
-    // The tile size and offsets, Csiz = 1, one 8-bit component sampled at 1x1, then a COD marker.
-    let mut data = codestream_header(6, 4, 0, 0);
-    data.extend_from_slice(&[0; 16]);
-    data.extend_from_slice(&[0, 1, 7, 1, 1, 0xff, 0x52, 0, 12]);
-    assert_eq!((0..3).map(|index| subsampling(&data, index)).collect::<Vec<_>>(), [Some((1, 1)); 3]);
   }
 
   #[test]
