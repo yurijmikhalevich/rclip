@@ -1,6 +1,6 @@
 //! Friendlier errors for the confined Snap package.
 
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 pub fn is_snap() -> bool {
   std::env::var_os("SNAP").is_some_and(|value| !value.is_empty())
@@ -54,16 +54,44 @@ pub fn check_permissions(directory: &str, is_current_directory: bool) {
 
 /// Exits with an explanation for a directory that the snap could not read while indexing.
 pub fn exit_with_permission_error(directory: &str, is_current_directory: bool) -> ! {
-  let path = Path::new(directory);
-  let (realpath, symlink) = if path.is_symlink() {
-    // Like Python's non-strict `realpath`, fall back to the link's target when it can't be resolved fully.
-    let target = std::fs::canonicalize(path)
-      .or_else(|_| std::fs::read_link(path).map(|target| path.parent().unwrap_or(path).join(target)))
-      .map_or(directory.to_string(), |target| target.to_string_lossy().into());
-    (target, Some(directory))
-  } else {
-    (directory.to_string(), None)
-  };
+  let symlink = Path::new(directory).is_symlink().then_some(directory);
+  let realpath = symlink.map_or(directory.to_string(), link_target);
   eprintln!("{}", permission_error(&realpath, symlink, is_current_directory));
   std::process::exit(1);
+}
+
+/// Resolves a symlink like Python's non-strict `realpath`: when the target can't be resolved fully, the link's
+/// target is used with its `..` components applied lexically.
+fn link_target(link: &str) -> String {
+  let path = Path::new(link);
+  std::fs::canonicalize(path)
+    .or_else(|_| {
+      std::fs::read_link(path).map(|target| {
+        path.parent().unwrap_or(path).join(target).components().fold(PathBuf::new(), |mut resolved, component| {
+          if component == Component::ParentDir {
+            resolved.pop();
+          } else {
+            resolved.push(component);
+          }
+          resolved
+        })
+      })
+    })
+    .map_or(link.to_string(), |target| target.to_string_lossy().into())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn resolves_unreachable_relative_link_targets_lexically() {
+    let directory = tempfile::tempdir().unwrap();
+    let parent = directory.path().join("home/photos");
+    std::fs::create_dir_all(&parent).unwrap();
+    let link = parent.join("link");
+    std::os::unix::fs::symlink("../../srv/photos", &link).unwrap();
+    let expected = directory.path().join("srv/photos");
+    assert_eq!(link_target(link.to_str().unwrap()), expected.to_string_lossy());
+  }
 }
