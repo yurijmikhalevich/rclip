@@ -91,7 +91,6 @@ pub struct Images {
   ids: kitty::IdAllocator,
   tmux: bool,
   loader: Arc<LoaderShared>,
-  threads: Vec<std::thread::JoinHandle<()>>,
 }
 
 type Notify = Box<dyn Fn(ImageKey, Result<Prepared, String>) + Send + Sync>;
@@ -120,12 +119,10 @@ impl Images {
       wake: Condvar::new(),
       notify,
     });
-    let threads = (0..LOADERS)
-      .map(|_| {
-        let loader = Arc::clone(&loader);
-        std::thread::spawn(move || run_loader(&loader))
-      })
-      .collect();
+    for _ in 0..LOADERS {
+      let loader = Arc::clone(&loader);
+      std::thread::spawn(move || run_loader(&loader));
+    }
     Images {
       slots: HashMap::new(),
       in_use: HashSet::new(),
@@ -135,7 +132,6 @@ impl Images {
       ids: kitty::IdAllocator::new(),
       tmux: kitty::in_tmux(),
       loader,
-      threads,
     }
   }
 
@@ -257,12 +253,10 @@ impl Images {
 }
 
 impl Drop for Images {
+  /// Stops the loaders without waiting for them, since one may be stuck reading from an unavailable drive.
   fn drop(&mut self) {
     self.loader.state.lock().expect("the loader lock is never poisoned").stop = true;
     self.loader.wake.notify_all();
-    for thread in self.threads.drain(..) {
-      thread.join().ok();
-    }
   }
 }
 
