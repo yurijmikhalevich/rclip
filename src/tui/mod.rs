@@ -57,7 +57,7 @@ pub fn run(db: Db, model: Model, filter: PathFilter, directory: String, top_k: u
 }
 
 fn display_directory(directory: &str) -> String {
-  match crate::paths::home_dir()
+  match std::env::home_dir()
     .and_then(|home| std::path::Path::new(directory).strip_prefix(home).ok().map(|p| p.to_owned()))
   {
     Some(relative) if relative.as_os_str().is_empty() => "~".into(),

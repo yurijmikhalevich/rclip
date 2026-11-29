@@ -17,7 +17,7 @@ pub fn datadir() -> Result<PathBuf> {
 }
 
 fn system_datadir() -> Result<PathBuf> {
-  let home = home_dir().context("cannot determine the home directory")?;
+  let home = std::env::home_dir().context("cannot determine the home directory")?;
   Ok(if cfg!(windows) {
     home.join("AppData").join("Roaming")
   } else if cfg!(target_os = "macos") {
@@ -25,11 +25,6 @@ fn system_datadir() -> Result<PathBuf> {
   } else {
     home.join(".local").join("share")
   })
-}
-
-pub fn home_dir() -> Option<PathBuf> {
-  let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-  std::env::var_os(variable).filter(|value| !value.is_empty()).map(PathBuf::from)
 }
 
 /// An optional shared download cache for model files, set with `RCLIP_MODEL_CACHE_DIR`.
