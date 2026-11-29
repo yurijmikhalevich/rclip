@@ -35,15 +35,20 @@ impl Decompressor {
     unsafe { tj::tj3Get(self.0, parameter as libc::c_int) }
   }
 
-  /// Decompresses into `pixels`. Like Pillow, recoverable problems (libjpeg warnings such as a
-  /// truncated file) still produce an image; only fatal errors fail.
+  /// Whether a TurboJPEG call failed. Like Pillow, recoverable problems (libjpeg warnings such as extraneous
+  /// bytes or a truncated file) still produce an image; only fatal errors fail.
+  fn failed(&self, result: libc::c_int) -> bool {
+    // SAFETY: the handle is valid.
+    result != 0 && unsafe { tj::tj3GetErrorCode(self.0) } != tj::TJERR_TJERR_WARNING as libc::c_int
+  }
+
+  /// Decompresses into `pixels`.
   fn decompress(&self, data: &[u8], pixels: &mut [u8], format: tj::TJPF) -> Result<(), ImageError> {
     // SAFETY: the caller sizes `pixels` for the whole image in `format`; a pitch of 0 means
     // tightly packed rows.
     let result =
       unsafe { tj::tj3Decompress8(self.0, data.as_ptr(), data.len() as tj::size_t, pixels.as_mut_ptr(), 0, format) };
-    // SAFETY: the handle is valid.
-    if result != 0 && unsafe { tj::tj3GetErrorCode(self.0) } != tj::TJERR_TJERR_WARNING as libc::c_int {
+    if self.failed(result) {
       return Err(ImageError::decode(self.error()));
     }
     Ok(())
@@ -55,7 +60,7 @@ impl Decompressor {
 pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Result<RgbImage, ImageError> {
   let decompressor = Decompressor::new()?;
   // SAFETY: the handle is valid and `data` is a readable buffer of the given length.
-  if unsafe { tj::tj3DecompressHeader(decompressor.0, data.as_ptr(), data.len() as tj::size_t) } != 0 {
+  if decompressor.failed(unsafe { tj::tj3DecompressHeader(decompressor.0, data.as_ptr(), data.len() as tj::size_t) }) {
     return Err(ImageError::Unidentified);
   }
   let width = decompressor.get(tj::TJPARAM_TJPARAM_JPEGWIDTH) as u32;
@@ -147,6 +152,18 @@ mod tests {
     let data = std::fs::read(path).unwrap();
     let image = decode(&data[..data.len() / 2], None, None).unwrap();
     assert_eq!((image.width, image.height), (384, 256));
+  }
+
+  #[test]
+  fn decodes_files_with_extraneous_bytes_in_their_header() {
+    let mut data = Vec::new();
+    let image = image::RgbImage::from_pixel(16, 16, image::Rgb([10, 200, 30]));
+    image.write_to(&mut std::io::Cursor::new(&mut data), image::ImageFormat::Jpeg).unwrap();
+    // libjpeg warns about bytes between segments and skips them; these go right after the APP0 segment.
+    let after_app0 = 4 + usize::from(u16::from_be_bytes([data[4], data[5]]));
+    data.splice(after_app0..after_app0, [0x12, 0x34, 0x56]);
+    let image = decode(&data, None, None).unwrap();
+    assert_eq!((image.width, image.height, &image.pixels[..3]), (16, 16, [10, 200, 30].as_slice()));
   }
 
   #[test]
