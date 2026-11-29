@@ -193,8 +193,9 @@ pub fn ensure_compiled(package: &Path) -> Result<PathBuf> {
   // Core ML compiles into a temporary directory that may be on another volume, so fall back to a
   // copy when a rename is not possible.
   if std::fs::rename(&temporary, &compiled).is_err() {
-    copy_dir(&temporary, &compiled)?;
+    let copied = copy_dir(&temporary, &compiled);
     std::fs::remove_dir_all(&temporary).ok();
+    copied?;
   }
   Ok(compiled)
 }
