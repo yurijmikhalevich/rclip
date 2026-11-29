@@ -414,8 +414,9 @@ fn draw_notifications(buffer: &mut Buffer, app: &App, area: Rect) {
     let paragraph =
       Paragraph::new(text).wrap(Wrap { trim: false }).block(block.padding(ratatui::widgets::Padding::horizontal(1)));
     // The text wraps within the borders and the padding, while the count includes the block's top and bottom.
-    let height = u16::try_from(paragraph.line_count(width.saturating_sub(4))).unwrap_or(u16::MAX);
-    if bottom < area.y.saturating_add(height) {
+    // A notification taller than the space left is cut short, as long as its title still fits.
+    let height = u16::try_from(paragraph.line_count(width.saturating_sub(4))).unwrap_or(u16::MAX).min(bottom - area.y);
+    if height < 3 {
       break;
     }
     let toast = Rect::new(area.right() - width - 2, bottom - height, width, height);
@@ -440,6 +441,17 @@ mod tests {
     draw_notifications(&mut buffer, &app, area);
     let shown: String = buffer.content.iter().map(|cell| cell.symbol()).collect();
     assert!(shown.contains("IMG_20240712_183015_edited.jpg"), "{shown}");
+  }
+
+  #[test]
+  fn cuts_short_notifications_taller_than_the_screen() {
+    let (mut app, _) = App::new("~/p".into(), 100);
+    app.notify("Cannot open the image", "word ".repeat(100), true);
+    let area = Rect::new(0, 0, 60, 5);
+    let mut buffer = Buffer::empty(area);
+    draw_notifications(&mut buffer, &app, area);
+    let shown: String = buffer.content.iter().map(|cell| cell.symbol()).collect();
+    assert!(shown.contains("Cannot open the image"), "{shown}");
   }
 
   #[test]
