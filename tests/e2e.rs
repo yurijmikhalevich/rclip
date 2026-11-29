@@ -389,9 +389,10 @@ fn null_terminates_paths() {
 #[test]
 fn json_output_matches_the_table() {
   let run = Run::new();
-  let table = String::from_utf8(run.rclip(&images(), &["kitty"]).stdout).unwrap();
+  let table = run.rclip(&images(), &["kitty"]);
   let json = run.rclip(&images(), &["kitty", "--json", "--no-indexing"]);
-  assert!(json.status.success());
+  assert!(table.status.success() && json.status.success());
+  let table = String::from_utf8(table.stdout).unwrap();
   let expected: Vec<serde_json::Value> = results(&table)
     .into_iter()
     .map(|(filepath, score)| serde_json::json!({ "score": score, "filepath": filepath }))
