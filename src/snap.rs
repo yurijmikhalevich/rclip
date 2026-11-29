@@ -56,7 +56,10 @@ pub fn check_permissions(directory: &str, is_current_directory: bool) {
 pub fn exit_with_permission_error(directory: &str, is_current_directory: bool) -> ! {
   let path = Path::new(directory);
   let (realpath, symlink) = if path.is_symlink() {
-    let target = std::fs::canonicalize(path).map_or(directory.to_string(), |target| target.to_string_lossy().into());
+    // Like Python's non-strict `realpath`, fall back to the link's target when it can't be resolved fully.
+    let target = std::fs::canonicalize(path)
+      .or_else(|_| std::fs::read_link(path).map(|target| path.parent().unwrap_or(path).join(target)))
+      .map_or(directory.to_string(), |target| target.to_string_lossy().into());
     (target, Some(directory))
   } else {
     (directory.to_string(), None)
