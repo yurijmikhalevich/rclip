@@ -202,20 +202,13 @@ fn download_image(url: &str) -> Result<RgbImage, QueryError> {
     .timeout_global(Some(std::time::Duration::from_secs(60)))
     .build()
     .into();
-  // Servers that reject HEAD requests can still serve the image, so only the size is checked here.
-  let head = agent
-    .head(url)
-    .config()
-    .http_status_as_error(false)
-    .build()
-    .call()
-    .with_context(|| format!("cannot download {url}"))?;
-  if let Some(length) = head.headers().get("content-length").and_then(|value| value.to_str().ok()?.parse::<u64>().ok())
+  let mut response = agent.get(url).call().with_context(|| format!("cannot download {url}"))?;
+  if let Some(length) =
+    response.headers().get("content-length").and_then(|value| value.to_str().ok()?.parse::<u64>().ok())
     && length > MAX_DOWNLOAD_SIZE_BYTES
   {
     return Err(QueryError::Other(anyhow::anyhow!("Avoiding download of large ({length} byte) file.")));
   }
-  let mut response = agent.get(url).call().with_context(|| format!("cannot download {url}"))?;
   let content_type = response
     .headers()
     .get("content-type")
@@ -303,7 +296,7 @@ mod tests {
   }
 
   #[test]
-  fn downloads_images_from_servers_that_reject_head_requests() {
+  fn downloads_images() {
     use std::io::{BufRead, Write};
 
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -315,13 +308,9 @@ mod tests {
         let stream = stream.unwrap();
         let request: Vec<String> =
           std::io::BufReader::new(&stream).lines().map(Result::unwrap).take_while(|line| !line.is_empty()).collect();
-        let response = if request[0].starts_with("HEAD ") {
-          b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()
-        } else {
-          let headers = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", png.len());
-          [headers.as_bytes(), &png].concat()
-        };
-        (&stream).write_all(&response).unwrap();
+        assert!(request[0].starts_with("GET "), "{request:?}");
+        let headers = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", png.len());
+        (&stream).write_all(&[headers.as_bytes(), &png].concat()).unwrap();
       }
     });
     let image = download_image(&url).unwrap();
