@@ -16,7 +16,8 @@ pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Re
   // decode than demosaicing the whole sensor, so prefer it and fall back to processing otherwise,
   // including when the preview is broken.
   if let Some(jpeg) = raw.jpeg_thumbnail()
-    && let Ok(preview) = super::jpeg::decode(&jpeg, max_pixels, min_side)
+    // A reduction must not take the preview below the size that makes it usable.
+    && let Ok(preview) = super::jpeg::decode(&jpeg, max_pixels, min_side.map(|side| side.max(IMAGE_SIZE)))
     && preview.width.min(preview.height) >= IMAGE_SIZE
   {
     return Ok(preview.oriented(super::orientation(&jpeg)));
@@ -161,6 +162,14 @@ fn check(code: c_int) -> Result<(), ImageError> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn uses_the_preview_for_thumbnails_smaller_than_the_model_input() {
+    // The embedded preview is 1616x1080, so a 1/4 reduction keeps it at least IMAGE_SIZE tall.
+    let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/e2e/images raw/boats on a lake.ARW")).unwrap();
+    let image = decode(&data, None, Some(64)).unwrap();
+    assert_eq!((image.width, image.height), (404, 270));
+  }
 
   #[test]
   fn applies_the_pixel_limit_to_the_sensor_before_processing() {
