@@ -83,9 +83,7 @@ pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Re
     tj::TJCS_TJCS_CMYK | tj::TJCS_TJCS_YCCK => {
       let mut cmyk = vec![0u8; pixel_count * 4];
       decompressor.decompress(data, &mut cmyk, tj::TJPF_TJPF_CMYK)?;
-      // Photoshop writes inverted CMYK, which libjpeg passes through as-is. Pillow reads it with
-      // the "CMYK;I" raw mode whenever the Adobe marker is present, so invert it the same way.
-      Ok(RgbImage { width, height, pixels: cmyk_to_rgb(&cmyk, has_adobe_marker(data)) })
+      Ok(RgbImage { width, height, pixels: cmyk_to_rgb(&cmyk) })
     }
     tj::TJCS_TJCS_GRAY => {
       let mut luma = vec![0u8; pixel_count];
@@ -100,25 +98,9 @@ pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Re
   }
 }
 
-fn has_adobe_marker(data: &[u8]) -> bool {
-  // Walk the marker segments that precede the image data looking for APP14 "Adobe".
-  let mut offset = 2;
-  while offset + 4 <= data.len() && data[offset] == 0xFF {
-    let marker = data[offset + 1];
-    if marker == 0xDA {
-      break;
-    }
-    let length = usize::from(u16::from_be_bytes([data[offset + 2], data[offset + 3]]));
-    if marker == 0xEE && data[offset + 4..].starts_with(b"Adobe") {
-      return true;
-    }
-    offset += 2 + length;
-  }
-  false
-}
-
-/// Pillow's `cmyk2rgb`.
-fn cmyk_to_rgb(cmyk: &[u8], inverted: bool) -> Vec<u8> {
+/// Pillow's `cmyk2rgb` on inverted CMYK. Photoshop writes CMYK inverted and libjpeg passes it through
+/// as-is; Pillow assumes that convention for every CMYK JPEG, Adobe marker or not.
+fn cmyk_to_rgb(cmyk: &[u8]) -> Vec<u8> {
   let muldiv255 = |a: i32, b: i32| {
     let tmp = a * b + 128;
     ((tmp >> 8) + tmp) >> 8
@@ -128,8 +110,7 @@ fn cmyk_to_rgb(cmyk: &[u8], inverted: bool) -> Vec<u8> {
     .0
     .iter()
     .flat_map(|pixel| {
-      let pixel =
-        [pixel[0], pixel[1], pixel[2], pixel[3]].map(|value| i32::from(if inverted { 255 - value } else { value }));
+      let pixel = [pixel[0], pixel[1], pixel[2], pixel[3]].map(|value| 255 - i32::from(value));
       let nk = 255 - pixel[3];
       [pixel[0], pixel[1], pixel[2]].map(|value| (nk - muldiv255(value, nk)).clamp(0, 255) as u8)
     })
@@ -142,10 +123,17 @@ mod tests {
 
   #[test]
   fn cmyk_conversion_matches_pillow() {
-    assert_eq!(cmyk_to_rgb(&[0, 0, 0, 0], false), [255, 255, 255]);
-    assert_eq!(cmyk_to_rgb(&[0, 0, 0, 255], false), [0, 0, 0]);
-    assert_eq!(cmyk_to_rgb(&[255, 0, 128, 0], false), [0, 255, 127]);
-    assert_eq!(cmyk_to_rgb(&[255, 255, 255, 255], true), [255, 255, 255]);
+    assert_eq!(cmyk_to_rgb(&[255, 255, 255, 255]), [255, 255, 255]);
+    assert_eq!(cmyk_to_rgb(&[255, 255, 255, 0]), [0, 0, 0]);
+    assert_eq!(cmyk_to_rgb(&[0, 255, 127, 255]), [0, 255, 127]);
+  }
+
+  #[test]
+  fn inverts_cmyk_without_an_adobe_marker_like_pillow() {
+    // Cyan on the left and white on the right, as Pillow decodes it.
+    let image = decode(include_bytes!("testdata/cmyk_no_adobe.jpg"), None, None).unwrap();
+    let pixel = |x: usize, y: usize| &image.pixels[(y * image.width as usize + x) * 3..][..3];
+    assert_eq!((pixel(2, 4), pixel(13, 4)), ([0, 255, 255].as_slice(), [255, 255, 255].as_slice()));
   }
 
   #[test]
