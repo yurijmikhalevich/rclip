@@ -2,21 +2,15 @@
 
 use std::ffi::{CStr, c_char, c_int, c_uint, c_ushort, c_void};
 
-use image::metadata::Orientation;
-
 use super::preprocess::IMAGE_SIZE;
 use super::{ImageError, RgbImage, check_pixel_limit};
 
 // LibRaw decodes deflate-compressed DNGs with zlib; referencing the crate makes sure it is linked.
 use libz_sys as _;
 
-/// Decodes a RAW file, also returning the EXIF orientation of the embedded preview it used. LibRaw's own
-/// processing already turns its output upright.
-pub fn decode(
-  data: &[u8],
-  max_pixels: Option<u64>,
-  min_side: Option<u32>,
-) -> Result<(RgbImage, Orientation), ImageError> {
+/// Decodes a RAW file, turning the embedded preview upright by its EXIF orientation; LibRaw's own processing
+/// already turns its output upright.
+pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Result<RgbImage, ImageError> {
   let raw = LibRaw::open(data)?;
   // The embedded JPEG preview is usually large enough for the model input and far cheaper to
   // decode than demosaicing the whole sensor, so prefer it and fall back to processing otherwise,
@@ -25,12 +19,12 @@ pub fn decode(
     && let Ok(preview) = super::jpeg::decode(&jpeg, max_pixels, min_side)
     && preview.width.min(preview.height) >= IMAGE_SIZE
   {
-    return Ok((preview, super::orientation(&jpeg).unwrap_or(Orientation::NoTransforms)));
+    return Ok(preview.oriented(super::orientation(&jpeg)));
   }
   // Processing unpacks the whole sensor, so the pixel limit applies to the sensor size.
   let (width, height) = raw.raw_size();
   check_pixel_limit(width, height, max_pixels)?;
-  Ok((raw.process_half_size()?, Orientation::NoTransforms))
+  raw.process_half_size()
 }
 
 /// LibRaw's `libraw_data_t`, used only through pointers.

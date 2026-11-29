@@ -1,7 +1,4 @@
-//! Image decoding with Pillow-compatible pixel output.
-//!
-//! Every decoder here returns plain 8-bit RGB pixels converted the way Pillow's `Image.convert("RGB")` would,
-//! so that the embeddings of the Rust and Python versions of rclip stay close enough to share one index.
+//! Image decoding into upright 8-bit RGB pixels.
 
 mod decode;
 mod heif;
@@ -112,28 +109,16 @@ pub fn read_image(path: &str, max_pixels: Option<u64>, min_side: Option<u32>) ->
 /// The interactive UI's background, shown behind transparent pixels.
 const DISPLAY_BACKGROUND: u8 = 0x12;
 
-/// Reads an image for display: upright according to its EXIF orientation and with transparency
-/// flattened onto the UI background, like the Python version's interactive UI. `min_side` lets the decoders
+/// Reads an image for display, with transparency flattened onto the UI background. `min_side` lets the decoders
 /// downscale while decoding, as long as the shortest side stays at least that long.
 pub fn read_display_image(path: &str, min_side: Option<u32>) -> Result<RgbImage, ImageError> {
-  let data = std::fs::read(path)?;
-  let extension = file_extension(path);
-  if IMAGE_RAW_EXT.contains(&extension.as_str()) {
-    // The Python version turns a RAW file's embedded preview upright by the preview's own EXIF.
-    let (image, orientation) = raw::decode(&data, None, min_side)?;
-    return Ok(image.oriented(orientation));
-  }
-  let image = decode::decode_flattened(&data, &extension, DISPLAY_BACKGROUND, min_side)?;
-  // The native HEIF decoders and the TIFF decoding apply the orientation themselves.
-  if extension == "heic" || image::guess_format(&data).is_ok_and(|format| format == image::ImageFormat::Tiff) {
-    return Ok(image);
-  }
-  Ok(image.oriented(orientation(&data).unwrap_or(Orientation::NoTransforms)))
+  decode::decode_flattened(&std::fs::read(path)?, &file_extension(path), DISPLAY_BACKGROUND, min_side)
 }
 
-/// The EXIF orientation of a JPEG, PNG, or WebP image.
-fn orientation(data: &[u8]) -> Option<Orientation> {
-  ImageReader::new(Cursor::new(data)).with_guessed_format().ok()?.into_decoder().ok()?.orientation().ok()
+/// The EXIF orientation of a JPEG.
+fn orientation(jpeg: &[u8]) -> Orientation {
+  let decoder = ImageReader::with_format(Cursor::new(jpeg), image::ImageFormat::Jpeg).into_decoder();
+  decoder.and_then(|mut decoder| decoder.orientation()).unwrap_or(Orientation::NoTransforms)
 }
 
 /// Picks the pixel cap from the machine's RAM so that only images we can reasonably decode are
@@ -216,15 +201,15 @@ mod tests {
   }
 
   #[test]
-  fn reads_the_orientation_from_exif() {
+  fn decodes_images_upright_by_their_exif_orientation() {
     let (mut jpeg, mut png, mut webp) = (Vec::new(), Vec::new(), Vec::new());
     write_with_exif(image::codecs::jpeg::JpegEncoder::new(&mut jpeg));
     write_with_exif(image::codecs::png::PngEncoder::new(&mut png));
     write_with_exif(image::codecs::webp::WebPEncoder::new_lossless(&mut webp));
-    for data in [jpeg, png, webp] {
-      assert_eq!(orientation(&data), Some(Orientation::Rotate90));
+    for (data, extension) in [(jpeg, "jpg"), (png, "png"), (webp, "webp")] {
+      let image = decode(&data, extension, None, None).unwrap();
+      assert_eq!((image.width, image.height), (2, 4), "{extension}");
     }
-    assert_eq!(orientation(b"GIF89a"), None);
   }
 
   #[test]

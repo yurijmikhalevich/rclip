@@ -1,10 +1,11 @@
 use std::io::Cursor;
 
+use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 
 use super::{IMAGE_RAW_EXT, ImageError, RgbImage, check_pixel_limit, heif, jp2, jpeg, raw};
 
-/// Decodes an encoded image into RGB pixels.
+/// Decodes an encoded image into upright RGB pixels.
 ///
 /// Like Pillow, the format is detected from the file contents, with two exceptions inherited from
 /// the Python version: RAW files are selected by `extension` and decoded with LibRaw, and `.heic`
@@ -58,14 +59,13 @@ fn decode_special(
   min_side: Option<u32>,
 ) -> Result<RgbImage, ImageError> {
   if IMAGE_RAW_EXT.contains(&extension) {
-    // Like the Python version, the model sees a RAW preview as stored, without its EXIF orientation.
-    raw::decode(data, max_pixels, min_side).map(|(image, _)| image)
+    raw::decode(data, max_pixels, min_side)
   } else if extension == "heic" && heif::is_supported() {
     heif::decode(data, max_pixels, min_side)
   } else if jp2::is_jp2(data) {
     jp2::decode(data, max_pixels)
   } else if image::guess_format(data).is_ok_and(|format| format == ImageFormat::Jpeg) {
-    jpeg::decode(data, max_pixels, min_side)
+    jpeg::decode(data, max_pixels, min_side).map(|image| image.oriented(super::orientation(data)))
   } else {
     Err(ImageError::Unidentified)
   }
@@ -78,12 +78,9 @@ fn decode_generic(data: &[u8], format: ImageFormat, max_pixels: Option<u64>) -> 
   let mut reader = reader();
   reader.no_limits();
   let mut decoder = reader.into_decoder().map_err(ImageError::decode)?;
-  // Pillow turns TIFFs upright while loading them, but leaves other formats' orientation to the caller.
-  let orientation = (format == ImageFormat::Tiff).then(|| decoder.orientation().ok()).flatten();
+  let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
   let mut image = DynamicImage::from_decoder(decoder).map_err(ImageError::decode)?;
-  if let Some(orientation) = orientation {
-    image.apply_orientation(orientation);
-  }
+  image.apply_orientation(orientation);
   Ok(image)
 }
 
@@ -114,7 +111,7 @@ mod tests {
   use super::*;
 
   #[test]
-  fn turns_tiffs_upright_like_pillow() {
+  fn turns_tiffs_upright() {
     // 64x32 pixels, red on the left and blue on the right, tagged to be rotated 90° clockwise.
     let image = decode(include_bytes!("testdata/orientation6.tif"), "tif", None, None).unwrap();
     assert_eq!((image.width, image.height), (32, 64));
