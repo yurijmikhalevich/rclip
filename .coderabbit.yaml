@@ -9,3 +9,5 @@ reviews:
   path_filters:
     # third-party sources, which rclip doesn't patch
     - "!vendor/**"
+    # binary test images, which CodeRabbit can't diff
+    - "!src/imaging/testdata/**"
