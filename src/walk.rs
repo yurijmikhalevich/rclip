@@ -49,11 +49,11 @@ impl PathFilter {
   /// an excluded name must appear right after a separator and end at a separator or the end.
   fn is_excluded_dir(&self, relative_dir: &str) -> bool {
     let path = format!(".{MAIN_SEPARATOR}{relative_dir}");
-    self.exclude_dirs.iter().any(|name| {
-      let needle = format!("{MAIN_SEPARATOR}{name}");
-      path.match_indices(&needle).any(|(position, _)| {
-        let rest = &path[position + needle.len()..];
-        rest.is_empty() || rest.starts_with(MAIN_SEPARATOR)
+    // Every separator is tried, since an excluded `a/b` can start inside an earlier partial match.
+    path.match_indices(MAIN_SEPARATOR).any(|(position, _)| {
+      let rest = &path[position + 1..];
+      self.exclude_dirs.iter().any(|name| {
+        rest.strip_prefix(name.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with(MAIN_SEPARATOR))
       })
     })
   }
@@ -324,12 +324,15 @@ mod tests {
 
   #[test]
   fn excluded_dir_names_must_match_whole_components() {
-    let filter = PathFilter::new(Some(vec!["skip".into(), native("a/b")]), false, false);
+    let filter = PathFilter::new(Some(vec!["skip".into(), native("a/b"), native("ab/a")]), false, false);
     assert!(filter.is_excluded_dir("skip"));
     assert!(filter.is_excluded_dir(&native("x/skip/y")));
     assert!(!filter.is_excluded_dir("skipper"));
     assert!(!filter.is_excluded_dir(&native("x/noskip")));
     assert!(filter.is_excluded_dir(&native("x/a/b")));
+    // The match starts inside an earlier partial match of the same name.
+    assert!(filter.is_excluded_dir(&native("ab/ab/a")));
+    assert!(!filter.is_excluded_dir(&native("ab/ax")));
     assert!(!filter.is_excluded_dir(""));
   }
 
