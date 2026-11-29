@@ -3,7 +3,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -72,20 +72,19 @@ fn run_kitten(executable: &Path, args: &[&str], timeout: Option<Duration>) -> Re
 }
 
 /// Copying and downloading go through Kitty's remote control, so the terminal must be Kitty itself.
-/// `kitten query_terminal` (Kitty 0.38+) confirms that; older kittens cannot tell, so they pass.
+/// `kitten query_terminal` (Kitty 0.38+) confirms that; older kittens cannot tell, so they pass. Only a
+/// confirmation is remembered, so a probe that timed out is tried again.
 fn require_kitty() -> Result<PathBuf, String> {
-  static PROBE: OnceLock<Result<(), String>> = OnceLock::new();
+  static CONFIRMED: AtomicBool = AtomicBool::new(false);
   let executable = kitten_executable()?;
-  PROBE
-    .get_or_init(|| {
-      if run_kitten(&executable, &["query_terminal", "--help"], None).is_err() {
-        return Ok(());
-      }
-      let response =
-        run_kitten(&executable, &["query_terminal", "--wait-for", "1", "name"], Some(Duration::from_secs(2)))?;
-      if response.trim() == "name: kitty" { Ok(()) } else { Err("Image copy and download require Kitty".into()) }
-    })
-    .clone()?;
+  if !CONFIRMED.load(Ordering::Relaxed) && run_kitten(&executable, &["query_terminal", "--help"], None).is_ok() {
+    let response =
+      run_kitten(&executable, &["query_terminal", "--wait-for", "1", "name"], Some(Duration::from_secs(2)))?;
+    if response.trim() != "name: kitty" {
+      return Err("Image copy and download require Kitty".into());
+    }
+  }
+  CONFIRMED.store(true, Ordering::Relaxed);
   Ok(executable)
 }
 
