@@ -7,6 +7,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Widget, Wrap};
 use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::app::{App, Focus, View, file_name};
 use super::images::{Fit, ImageKey, ImageState, Images, Variant};
@@ -119,11 +120,20 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) {
   }
 }
 
+/// Shortens `text` to `width` terminal columns, ending it with `…` if it had to be cut.
 fn ellipsize(text: &str, width: usize) -> String {
-  if text.chars().count() <= width {
+  if text.width() <= width {
     return text.to_string();
   }
-  let mut shortened: String = text.chars().take(width.saturating_sub(1)).collect();
+  let mut shortened = String::new();
+  let mut used = 1;
+  for c in text.chars() {
+    used += c.width().unwrap_or(0);
+    if used > width {
+      break;
+    }
+    shortened.push(c);
+  }
   shortened.push('…');
   shortened
 }
@@ -431,6 +441,9 @@ mod tests {
   fn ellipsizes_long_text() {
     assert_eq!(ellipsize("abcdef", 4), "abc…");
     assert_eq!(ellipsize("abc", 4), "abc");
+    // Wide characters take two columns each.
+    assert_eq!(ellipsize("猫猫猫", 4), "猫…");
+    assert_eq!(ellipsize("猫猫", 4), "猫猫");
   }
 
   #[test]

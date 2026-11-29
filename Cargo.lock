@@ -2152,6 +2152,7 @@ dependencies = [
  "turbojpeg-sys",
  "unicode-normalization",
  "unicode-segmentation",
+ "unicode-width",
  "ureq",
  "windows",
 ]
