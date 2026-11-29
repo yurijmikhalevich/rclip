@@ -152,10 +152,18 @@ fn bytes_to_unicode() -> (Vec<u8>, [char; 256]) {
   (printable.into_iter().map(|byte| byte as u8).collect(), table)
 }
 
-/// Like CLIP's `basic_clean`, except that of `ftfy.fix_text` only the NFC normalization is kept: its other fixes
-/// (mojibake, ligatures, curly quotes, ...) only matter for unusual queries, and queries are never stored.
+/// Like CLIP's `basic_clean`, except that of `ftfy.fix_text` only the NFC normalization and straightened quotes
+/// are kept: its other fixes (mojibake, ligatures, ...) only matter for unusual queries, and queries are never
+/// stored. Curly quotes are common, since many editors type them, and `’s` would miss CLIP's `'s` token.
 fn basic_clean(text: &str) -> String {
-  let text: String = text.nfc().collect();
+  let text: String = text
+    .nfc()
+    .map(|c| match c {
+      '\u{2bc}' | '\u{2018}'..='\u{201b}' => '\'',
+      '\u{201c}'..='\u{201f}' => '"',
+      c => c,
+    })
+    .collect();
   let text = html_escape::decode_html_entities(&text);
   html_escape::decode_html_entities(&text).trim().to_string()
 }
@@ -200,8 +208,8 @@ mod tests {
   #[test]
   fn cleans_text_like_clip() {
     assert_eq!(
-      whitespace_clean(&basic_clean("  e\u{301}clair &amp;amp; chips\r\n\tfries ")),
-      "\u{e9}clair & chips fries"
+      whitespace_clean(&basic_clean("  e\u{301}clair &amp;amp; chips\r\n\tfries \u{201c}cat\u{2019}s\u{201d} ")),
+      "\u{e9}clair & chips fries \"cat's\""
     );
   }
 
