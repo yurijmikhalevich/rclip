@@ -7,7 +7,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Widget, Wrap};
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, Focus, View, file_name};
 use super::images::{Fit, ImageKey, ImageState, Images, Variant};
@@ -125,14 +125,17 @@ fn ellipsize(text: &str, width: usize) -> String {
   if text.width() <= width {
     return text.to_string();
   }
+  if width == 0 {
+    return String::new();
+  }
   let mut shortened = String::new();
   let mut used = 1;
-  for c in text.chars() {
-    used += c.width().unwrap_or(0);
+  for grapheme in text.graphemes(true) {
+    used += grapheme.width();
     if used > width {
       break;
     }
-    shortened.push(c);
+    shortened.push_str(grapheme);
   }
   shortened.push('…');
   shortened
@@ -454,6 +457,9 @@ mod tests {
     // Wide characters take two columns each.
     assert_eq!(ellipsize("猫猫猫", 4), "猫…");
     assert_eq!(ellipsize("猫猫", 4), "猫猫");
+    // An emoji joined from several characters is kept whole.
+    assert_eq!(ellipsize("👩\u{200d}💻👩\u{200d}💻ab", 4), "👩\u{200d}💻…");
+    assert_eq!(ellipsize("abc", 0), "");
   }
 
   #[test]
