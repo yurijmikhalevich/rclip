@@ -413,7 +413,8 @@ fn draw_notifications(buffer: &mut Buffer, app: &App, area: Rect) {
     ];
     let paragraph =
       Paragraph::new(text).wrap(Wrap { trim: false }).block(block.padding(ratatui::widgets::Padding::horizontal(1)));
-    let height = u16::try_from(paragraph.line_count(width)).unwrap_or(u16::MAX);
+    // The text wraps within the borders and the padding, while the count includes the block's top and bottom.
+    let height = u16::try_from(paragraph.line_count(width.saturating_sub(4))).unwrap_or(u16::MAX);
     if bottom < area.y.saturating_add(height) {
       break;
     }
@@ -439,6 +440,18 @@ mod tests {
     draw_notifications(&mut buffer, &app, area);
     let shown: String = buffer.content.iter().map(|cell| cell.symbol()).collect();
     assert!(shown.contains("IMG_20240712_183015_edited.jpg"), "{shown}");
+  }
+
+  #[test]
+  fn notifications_wrap_within_their_borders() {
+    let (mut app, _) = App::new("~/p".into(), 100);
+    // The two words fit on one 50-column row, but not within the borders and padding.
+    app.notify("Copied", format!("{} {}", "a".repeat(23), "b".repeat(24)), false);
+    let area = Rect::new(0, 0, 60, 20);
+    let mut buffer = Buffer::empty(area);
+    draw_notifications(&mut buffer, &app, area);
+    let shown: String = buffer.content.iter().map(|cell| cell.symbol()).collect();
+    assert!(shown.contains(&"b".repeat(24)), "{shown}");
   }
 
   #[test]
