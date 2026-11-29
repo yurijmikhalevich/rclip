@@ -437,6 +437,8 @@ fn interactive_starts_and_exits_cleanly() {
   use std::time::{Duration, Instant};
 
   let run = Run::new();
+  // The first run downloads the model, which can take longer than the UI below is given to start.
+  run.rclip(&fixtures().join("empty_directory"), &["cat"]);
   let (mut controller, device) = unsafe {
     let (mut controller, mut device) = (0, 0);
     let mut size = libc::winsize { ws_row: 40, ws_col: 120, ws_xpixel: 1200, ws_ypixel: 800 };
