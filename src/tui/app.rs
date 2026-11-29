@@ -282,8 +282,9 @@ impl App {
     self.status = None;
     if append && self.pending_detail_advance {
       self.pending_detail_advance = false;
+      // `after_frame` loads the next page if the advanced selection needs it.
       if appended && self.view == View::Detail {
-        self.move_detail(1);
+        self.selected += 1;
       }
     }
     if !append {
@@ -646,6 +647,20 @@ mod tests {
     assert_eq!(app.status, Some("Loading…"));
     respond(&mut app, effects, 25, None);
     assert_eq!((app.results.len(), app.selected), (50, 25));
+  }
+
+  #[test]
+  fn loads_the_next_page_after_advancing_into_a_new_one() {
+    let (mut app, effects) = App::new("~/p".into(), 100);
+    respond(&mut app, effects, 25, cursor());
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Char('o')));
+    app.filmstrip_neighbors = 24;
+    app.selected = 24;
+    let effects = app.on_key(key(KeyCode::Right));
+    respond(&mut app, effects, 25, cursor());
+    assert_eq!(app.selected, 25);
+    assert_eq!(app.after_frame(0), [Effect::Request(1, Request::Browse(cursor()))]);
   }
 
   #[test]
