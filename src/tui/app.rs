@@ -218,6 +218,7 @@ impl App {
     self.generation += 1;
     self.pending_detail_advance = false;
     self.loading_more = false;
+    self.page_failed = false;
     self.next_cursor = None;
     self.remaining.clear();
     self.status = Some("Searching…");
@@ -689,6 +690,19 @@ mod tests {
     assert!(app.after_frame(0).is_empty());
     app.scroll_grid(1, 0);
     assert_eq!(app.after_frame(0), page);
+  }
+
+  #[test]
+  fn pages_a_new_search_after_a_failed_page() {
+    let (mut app, effects) = App::new("~/p".into(), 100);
+    respond(&mut app, effects, 25, cursor());
+    app.after_frame(0);
+    // The page fails after a keystroke has scheduled the next search, but before that search starts.
+    type_text(&mut app, " ");
+    app.on_response(Response { generation: 1, request: Request::Browse(cursor()), outcome: Err("failed".into()) });
+    let effects = app.tick(Instant::now() + DEBOUNCE);
+    respond(&mut app, effects, 25, cursor());
+    assert_eq!(app.after_frame(0), [Effect::Request(2, Request::Browse(cursor()))]);
   }
 
   #[test]

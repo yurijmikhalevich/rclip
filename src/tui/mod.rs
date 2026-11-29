@@ -108,8 +108,10 @@ fn event_loop(
   }
   loop {
     session.draw()?;
+    let shown = session.app.results.len();
     let effects = session.app.after_frame(session.hits.grid_lines);
-    if !effects.is_empty() {
+    // Revealing more ranked results requests nothing, but they still need a frame.
+    if !effects.is_empty() || session.app.results.len() != shown {
       if session.apply(effects)? {
         return Ok(());
       }
