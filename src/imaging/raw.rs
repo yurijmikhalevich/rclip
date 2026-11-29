@@ -123,7 +123,10 @@ impl LibRaw {
         check(error)?;
         return Err(ImageError::decode("LibRaw could not produce an image"));
       }
-      let bytes = std::slice::from_raw_parts((*image).data.as_ptr(), (*image).data_size as usize).to_vec();
+      // The payload runs past the one-byte `data` field, so the pointer comes from the field's raw address rather
+      // than a reference to it, which would only cover that byte.
+      let data = (&raw const (*image).data).cast::<u8>();
+      let bytes = std::slice::from_raw_parts(data, (*image).data_size as usize).to_vec();
       let result = if (*image).kind != LIBRAW_IMAGE_JPEG && ((*image).colors != 3 || (*image).bits != 8) {
         Err(ImageError::decode("LibRaw produced an unexpected pixel format"))
       } else {
