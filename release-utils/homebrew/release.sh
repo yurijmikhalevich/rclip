@@ -21,10 +21,14 @@ function handle_exit() {
 }
 trap handle_exit 0 SIGHUP SIGINT SIGQUIT SIGABRT SIGTERM
 
+# downloaded here because a failed download in the formula's heredoc wouldn't stop the script
+for target in aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+  curl -fsSL -O "$RELEASE_URL/rclip-$target.tar.gz"
+done
+
 # Prints the URL and the checksum of the release archive for a platform.
 function archive() {
   local name="rclip-$1.tar.gz"
-  curl -fsSL -o "$name" "$RELEASE_URL/$name"
   echo "url \"$RELEASE_URL/$name\""
   echo "      sha256 \"$(shasum -a 256 "$name" | cut -d " " -f 1)\""
 }
