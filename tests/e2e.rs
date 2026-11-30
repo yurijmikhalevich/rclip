@@ -565,12 +565,16 @@ fn downloads_only_the_notices_for_an_already_downloaded_model() {
 #[test]
 fn compiles_a_downloaded_core_ml_package_that_is_not_compiled_yet() {
   let run = Run::new();
-  let empty = fixtures().join("empty_directory");
+  let core_ml_rclip = || {
+    let mut command = rclip();
+    command.arg("kitty").current_dir(fixtures().join("empty_directory")).env("RCLIP_DATADIR", &run.datadir);
+    command.env_remove("RCLIP_USE_ONNX_ON_MACOS").status().expect("rclip runs").success()
+  };
   // The first run downloads the model.
-  assert!(run.rclip(&empty, &["kitty"]).status.success());
+  assert!(core_ml_rclip());
   let compiled = run.datadir.join(COMPILED_CORE_ML_MODEL);
   std::fs::remove_dir_all(&compiled).unwrap();
-  assert!(run.rclip(&empty, &["kitty"]).status.success());
+  assert!(core_ml_rclip());
   assert!(compiled.is_dir());
 }
 
