@@ -4,26 +4,11 @@ on:
   push:
     tags:
       - v[0-9]+.[0-9]+.[0-9]+*
+  # builds and tests every artifact without publishing anything
   workflow_dispatch:
     inputs:
-      pypi:
-        description: Build and test PyPI artifacts
-        type: boolean
-        default: true
-      snap:
-        description: Build and test Snap artifacts
-        type: boolean
-        default: true
-      appimage:
-        description: Build and test the AppImage
-        type: boolean
-        default: true
-      windows:
-        description: Build and test the Windows MSI
-        type: boolean
-        default: true
       sign_windows:
-        description: Sign the Windows MSI (only used when Windows is selected)
+        description: Sign the Windows binary and MSI
         type: boolean
         default: false
 
@@ -31,12 +16,6 @@ permissions:
   contents: read
 
 jobs:
-  lint:
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v6
-      - uses: ./.github/actions/lint
-
   parse_tag:
     runs-on: ubuntu-22.04
     outputs:
@@ -44,75 +23,146 @@ jobs:
       version: ${{ steps.parse.outputs.version }}
     steps:
       - uses: actions/checkout@v6
-        if: github.event_name == 'workflow_dispatch'
-      - uses: actions/setup-python@v6
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          python-version: '3.12'
       - id: parse
         shell: bash
         run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          is_stable_version=false
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            version="${GITHUB_REF_NAME#v}"
+            if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "the tag $GITHUB_REF_NAME doesn't match the version in Cargo.toml, $version" >&2
+              exit 1
+            fi
             is_stable_version=$([[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && echo true || echo false)
-          else
-            version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
-            is_stable_version=false
           fi
 
           echo "is_stable_version=$is_stable_version" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-  pypi-build:
-    needs: [lint, parse_tag]
-    if: github.event_name == 'push' || inputs.pypi
+  # Compiling runs the build scripts of every dependency, so this job gets no secrets.
+  build:
+    needs: parse_tag
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
+          - target: aarch64-apple-darwin
+            runner: macos-15
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2022
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2 # v2.90.2
+        with:
+          tool: cargo-auditable@0.7.7
+      - uses: ./.github/actions/rust-build-setup
+      # cargo-auditable records the crates compiled into the binary, which the SBOM is generated from
+      - run: cargo auditable build --release --locked
+      - uses: actions/upload-artifact@v7
+        with:
+          name: binary-${{ matrix.target }}
+          path: target/release/rclip${{ runner.os == 'Windows' && '.exe' || '' }}
+          if-no-files-found: error
+
+  # All the other jobs install and test these packages.
+  package:
+    needs: [parse_tag, build]
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
+          - target: aarch64-apple-darwin
+            runner: macos-15
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2022
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: ./.github/actions/setup-syft
+      - uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2 # v2.90.2
+        with:
+          tool: cargo-about@0.9.3
+      - uses: actions/download-artifact@v8
+        with:
+          name: binary-${{ matrix.target }}
+          path: target/release/
+      # artifacts don't keep the executable bit
+      - run: chmod +x target/release/rclip*
+        shell: bash
+      # signing is paid for, so pre-releases and dry runs don't get it unless asked
+      - if: >-
+          runner.os == 'Windows' &&
+          ((github.event_name == 'push' && needs.parse_tag.outputs.is_stable_version == 'true') || inputs.sign_windows)
+        uses: ./.github/actions/sign-windows
+        with:
+          file: target/release/rclip.exe
+          username: ${{ secrets.ES_USERNAME }}
+          password: ${{ secrets.ES_PASSWORD }}
+          totp-secret: ${{ secrets.ES_TOTP_SECRET }}
+      - run: release-utils/package.sh ${{ matrix.target }}
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rclip-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  # The LibRaw sources are published with each release, before the binaries built from them.
+  libraw-source:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v6
-      - uses: ./.github/actions/setup-syft
-      - uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
-      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
-      - name: Install dependencies
-        run: uv sync --locked
-      - run: uv build
-      - name: Generate wheel SBOM
+          submodules: true
+      - name: Archive the LibRaw sources
         run: |
-          mkdir -p build/compliance
-          python -m zipfile -e \
-            dist/rclip-${{ needs.parse_tag.outputs.version }}-py3-none-any.whl \
-            build/wheel-sbom-root
-          SYFT_FILE_METADATA_SELECTION=none syft scan dir:build/wheel-sbom-root \
-            -o cyclonedx-json=build/compliance/rclip-wheel.cdx.json
-          python -c 'import json; components=json.load(open("build/compliance/rclip-wheel.cdx.json"))["components"]; assert any(component.get("name") == "rclip" for component in components), "rclip not in wheel SBOM"'
+          version=$(jq -r '.[] | select(.name == "LibRaw").version' compliance/native_components.json)
+          mkdir source
+          git -C vendor/libraw archive --format=tar.gz --prefix="LibRaw-$version/" -o "$PWD/source/LibRaw-$version-source.tar.gz" HEAD
       - uses: actions/upload-artifact@v7
         with:
-          name: pypi
-          path: dist/*
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: pypi-compliance
-          path: build/compliance/*
+          name: libraw-source
+          path: source/*
           if-no-files-found: error
 
-  pypi-test:
-    needs: pypi-build
+  wheel-test:
+    needs: package
     strategy:
       matrix:
-        python: ['3.12', '3.13']
-        os: [ubuntu-22.04, macos-15, windows-2022]
-    runs-on: ${{ matrix.os }}
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
+          - target: aarch64-apple-darwin
+            runner: macos-15
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2022
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          submodules: true
       - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python }}
-      - run: python -m pip install --upgrade pip
+          python-version: '3.13'
       - uses: actions/download-artifact@v8
         with:
-          name: pypi
+          name: rclip-${{ matrix.target }}
           path: dist/
       - run: pip install dist/rclip-*.whl
         shell: bash
@@ -121,80 +171,53 @@ jobs:
         # shared with other GitHub-hosted runners and fails the tests with HTTP 429.
         env:
           HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
-        with:
-          python: ${{ matrix.python }}
-          force-bash: true
 
   pypi-release:
-    needs: pypi-test
-    if: github.event_name == 'push'
+    needs: [parse_tag, create_release]
+    # pre-releases stay off PyPI: every release there counts toward the project's storage quota
+    if: ${{ !cancelled() && needs.create_release.result == 'success' && needs.parse_tag.outputs.is_stable_version == 'true' }}
     runs-on: ubuntu-22.04
     permissions:
       id-token: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: pypi
-          path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
-
-  brew:
-    # the Formula references the rclip package published to PyPI
-    needs: [parse_tag, pypi-release, source-release]
-    if: github.event_name == 'push' && needs.parse_tag.outputs.is_stable_version == 'true'
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
-      - name: Install dependencies
-        run: uv sync --locked
-      - name: Setup git
-        run: |
-          git config --global user.email "zhibot.gh@gmail.com"
-          git config --global user.name "Zhi Bot"
-      - run: make release-brew
-        env:
-          GITHUB_TOKEN: ${{ secrets.ZHIBOT_GITHUB_TOKEN }}
+          pattern: rclip-*
+          path: artifacts/
+          merge-multiple: true
+      - run: mkdir dist && mv artifacts/*.whl dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   snap-build:
-    needs: lint
-    if: github.event_name == 'push' || inputs.snap
+    needs: package
     strategy:
       matrix:
         include:
           - arch: amd64
+            target: x86_64-unknown-linux-gnu
             runner: ubuntu-22.04
           - arch: arm64
+            target: aarch64-unknown-linux-gnu
             runner: ubuntu-22.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - uses: actions/download-artifact@v8
         with:
-          python-version: '3.12'
-      - uses: ./.github/actions/setup-syft
-      - uses: canonical/setup-lxd@main
+          name: rclip-${{ matrix.target }}
+          path: dist/
+      - name: Lay out the files of the snap
+        run: |
+          mkdir -p snap-root/bin snap-root/share/doc/rclip
+          tar xzf dist/rclip-*.tar.gz --strip-components=1 -C snap-root/share/doc/rclip
+          mv snap-root/share/doc/rclip/rclip snap-root/bin/
+      - uses: canonical/setup-lxd@25c036d6aa7fd68c4d980887ad2c0fb122234cd0 # main on 2026-11-10
       - run: sudo snap install snapcraft --classic
       - run: snapcraft --use-lxd --build-for ${{ matrix.arch }}
-      - name: Extract assembled Snap
-        run: unsquashfs -d snap-root rclip_*.snap
-      - uses: ./.github/actions/audit-runtime
-        with:
-          root: snap-root
-          legal_dir: snap-root/share/doc/rclip
-          syft_json: snap-syft.json
-          cyclonedx_json: rclip-${{ matrix.arch }}-snap.cdx.json
-          report_output: snap-${{ matrix.arch }}-compliance.json
       - uses: actions/upload-artifact@v7
         with:
           name: snap-${{ matrix.arch }}
-          path: |
-            rclip_*.snap
-            rclip-${{ matrix.arch }}-snap.cdx.json
-            snap-${{ matrix.arch }}-compliance.json
+          path: rclip_*.snap
           if-no-files-found: error
 
   snap-test:
@@ -209,6 +232,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          submodules: true
       - uses: actions/download-artifact@v8
         with:
           name: snap-${{ matrix.arch }}
@@ -218,8 +243,10 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
 
   snap-release:
-    needs: [snap-test, parse_tag, source-release]
-    if: github.event_name == 'push'
+    needs: [parse_tag, create_release]
+    # create_release runs for pre-releases although the windows jobs it needs are skipped, which
+    # would skip this job too without the explicit condition
+    if: ${{ !cancelled() && needs.create_release.result == 'success' }}
     runs-on: ubuntu-22.04
     steps:
       - run: sudo snap install snapcraft --classic
@@ -240,177 +267,81 @@ jobs:
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_LOGIN }}
 
-  appimage-build:
-    needs: [lint, parse_tag]
-    if: github.event_name == 'push' || inputs.appimage
-    runs-on: ubuntu-22.04
+  windows-build:
+    needs: [parse_tag, package]
+    # signing an MSI is paid for, so pre-releases don't get one
+    if: >-
+      (github.event_name == 'push' && needs.parse_tag.outputs.is_stable_version == 'true') ||
+      github.event_name == 'workflow_dispatch'
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v6
-      - uses: ./.github/actions/setup-syft
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
-      - run: sudo apt-get install -y fuse
-      - name: Install appimage-builder
-        run: |
-          wget -O appimage-builder-x86_64.AppImage https://github.com/AppImageCrafters/appimage-builder/releases/download/v1.1.0/appimage-builder-1.1.0-x86_64.AppImage
-          chmod +x appimage-builder-x86_64.AppImage
-          sudo mv appimage-builder-x86_64.AppImage /usr/local/bin/appimage-builder
-      - name: Install appimagetool
-        run: |
-          wget -O appimagetool-x86_64.AppImage https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
-          chmod +x appimagetool-x86_64.AppImage
-          sudo mv appimagetool-x86_64.AppImage /usr/local/bin/appimagetool
-      - name: Build AppImage
-        env:
-          APP_VERSION: ${{ needs.parse_tag.outputs.version }}
-        run: bash ./release-utils/appimage/build_appimage.sh
-      - name: Extract assembled AppImage
-        run: |
-          chmod +x rclip-*.AppImage
-          appimage_path=(./rclip-*.AppImage)
-          "${appimage_path[0]}" --appimage-extract >/dev/null
-      - uses: ./.github/actions/audit-runtime
-        with:
-          root: squashfs-root
-          legal_dir: squashfs-root/usr/share/doc/rclip
-          syft_json: appimage-syft.json
-          cyclonedx_json: rclip-${{ needs.parse_tag.outputs.version }}-appimage.cdx.json
-          report_output: appimage-compliance.json
-      - uses: actions/upload-artifact@v7
-        with:
-          name: appimage
-          path: |
-            rclip-*.AppImage
-            rclip-*-appimage.cdx.json
-            appimage-compliance.json
-          if-no-files-found: error
-
-  appimage-test:
-    needs: appimage-build
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v6
-      - run: sudo apt-get install -y fuse
       - uses: actions/download-artifact@v8
         with:
-          name: appimage
-      - name: Install AppImage
+          name: rclip-x86_64-pc-windows-msvc
+          path: dist/
+      - run: Expand-Archive dist/rclip-x86_64-pc-windows-msvc.zip -DestinationPath dist
+      - name: Install Advinst
+        uses: caphyon/advinst-github-action@7edde34c6ff935e53e3de72a5699efcfceb5f6c6 # v2.0.3
+        with:
+          advinst-version: '23.5'
+          advinst-enable-automation: 'true'
+      - run: '& ./release-utils/windows/build-msi.ps1 "${{ needs.parse_tag.outputs.version }}"'
+      - if: github.event_name == 'push' || inputs.sign_windows
+        uses: ./.github/actions/sign-windows
+        with:
+          file: build-msi/rclip-SetupFiles/rclip.msi
+          username: ${{ secrets.ES_USERNAME }}
+          password: ${{ secrets.ES_PASSWORD }}
+          totp-secret: ${{ secrets.ES_TOTP_SECRET }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: build-msi/rclip-SetupFiles/rclip.msi
+          if-no-files-found: error
+
+  windows-test:
+    needs: [parse_tag, windows-build]
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+      - name: Install MSI
         run: |
-          chmod +x rclip-*.AppImage
-          sudo mv rclip-*.AppImage /usr/local/bin/rclip
+          $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/i rclip.msi /quiet /norestart'
+          if ($process.ExitCode -notin 0, 3010) { throw "msiexec failed with exit code $($process.ExitCode)" }
       - uses: ./.github/actions/test-system-rclip
         env:
           HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
 
-  windows-build:
-    needs: [lint, parse_tag]
+  create_release:
+    needs: [parse_tag, libraw-source, wheel-test, snap-test, windows-test]
+    # A job is skipped when a job it needs fails, so every package's test must have succeeded. Only the
+    # MSI is skipped on purpose, for pre-releases.
     if: >-
-      (github.event_name == 'push' && needs.parse_tag.outputs.is_stable_version == 'true') ||
-      (github.event_name == 'workflow_dispatch' && inputs.windows)
-    runs-on: windows-2022
-    steps:
-      - uses: actions/checkout@v6
-      - uses: ./.github/actions/setup-syft
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
-      - name: Install dependencies
-        run: uv sync --locked --no-dev
-      - run: make build-windows
-      - uses: ./.github/actions/audit-runtime
-        with:
-          root: dist/rclip
-          legal_dir: dist/rclip/legal
-          syft_json: build/windows-syft.json
-          cyclonedx_json: build/rclip-windows.cdx.json
-          report_output: build/windows-compliance.json
-      - name: Install Advinst
-        uses: caphyon/advinst-github-action@main
-        with:
-          advinst-version: '23.5'
-          advinst-enable-automation: 'true'
-      - run: |
-          & ./release-utils/windows/build-msi.ps1 "${{ needs.parse_tag.outputs.version }}"
-          mv build-msi/rclip-SetupFiles/rclip.msi build-msi/rclip-SetupFiles/rclip-${{ needs.parse_tag.outputs.version }}.msi
-      - name: Stage unsigned MSI
-        if: github.event_name == 'workflow_dispatch' && !inputs.sign_windows
-        run: |
-          mkdir artifacts
-          mv build-msi/rclip-SetupFiles/rclip-${{ needs.parse_tag.outputs.version }}.msi artifacts/
-      - name: Sign MSI
-        if: github.event_name == 'push' || inputs.sign_windows
-        run: |
-          mkdir artifacts
-          Invoke-WebRequest -URI https://d1smxttentwwqu.cloudfront.net/wp-content/uploads/2023/11/CodeSignTool-v1.2.7-windows.zip -OutFile CodeSignTool.zip
-          if ( ( Get-FileHash -Algorithm SHA256 CodeSignTool.zip ).Hash -ne 'AC9CDBFF6D482DBC1107ABC8789570F57ECF85773332BBA466CB3E00CE0BB841' ) { throw 'hash does not match' }
-          Expand-Archive -Path CodeSignTool.zip -DestinationPath .
-          cd CodeSignTool-v1.2.7-windows
-          & ./CodeSignTool.bat sign -input_file_path="${env:GITHUB_WORKSPACE}/build-msi/rclip-SetupFiles/rclip-${{ needs.parse_tag.outputs.version }}.msi" -username=${{ secrets.WINDOWS_SIGNING_USERNAME }} -credential_id='${{ secrets.WINDOWS_SIGNING_CREDENTIAL_ID }}' -password='${{ secrets.WINDOWS_SIGNING_PASSWORD }}' -totp_secret='${{ secrets.WINDOWS_SIGNING_TOTP_SECRET }}' -output_dir_path="${env:GITHUB_WORKSPACE}/artifacts"
-      - name: Stage Windows compliance artifacts
-        run: |
-          Copy-Item build/rclip-windows.cdx.json artifacts/
-          Copy-Item build/windows-compliance.json artifacts/
-      - uses: actions/upload-artifact@v7
-        with:
-          name: windows
-          path: artifacts/*
-          if-no-files-found: error
-
-  source-bundle:
-    needs: lint
-    if: github.event_name == 'push'
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Build LibRaw corresponding source bundle
-        run: |
-          mkdir -p source
-          rawpy_version=$(python -c 'import tomllib; print(tomllib.load(open("compliance/sources.toml", "rb"))["rawpy"]["version"])')
-          python -m rclip._compliance source-bundle \
-            --manifest compliance/sources.toml \
-            --output "source/rawpy-${rawpy_version}-corresponding-source.tar.gz"
-      - name: Download textual-image corresponding source
-        run: |
-          python - <<'PY'
-          from hashlib import sha256
-          from pathlib import Path
-          import tomllib
-          from urllib.request import urlopen
-
-          lock = tomllib.loads(Path("uv.lock").read_text())
-          package = next(package for package in lock["package"] if package["name"] == "textual-image")
-          source = package["sdist"]
-          with urlopen(source["url"], timeout=60) as response:
-            data = response.read()
-          expected = source["hash"].removeprefix("sha256:")
-          if sha256(data).hexdigest() != expected:
-            raise ValueError("textual-image source hash does not match uv.lock")
-          (Path("source") / Path(source["url"]).name).write_bytes(data)
-          PY
-      - uses: actions/upload-artifact@v7
-        with:
-          name: corresponding-source
-          path: source/*
-          if-no-files-found: error
-
-  source-release:
-    needs: [parse_tag, source-bundle, pypi-release, snap-test, appimage-test, windows-test]
-    if: ${{ github.event_name == 'push' && !cancelled() }}
+      github.event_name == 'push' && !cancelled() &&
+      needs.libraw-source.result == 'success' && needs.wheel-test.result == 'success' && needs.snap-test.result == 'success' &&
+      (needs.windows-test.result == 'success' || needs.parse_tag.outputs.is_stable_version == 'false')
     runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
-      - if: ${{ contains(needs.*.result, 'failure') }}
-        run: exit 1
       - uses: actions/download-artifact@v8
         with:
-          name: corresponding-source
-          path: source/
+          # the packages, not the bare binaries they were made from
+          pattern: '{rclip-*,snap-*,windows,libraw-source}'
+          path: artifacts/
+          merge-multiple: true
+      - name: Rename the snaps for the GitHub releases page
+        run: |
+          # rclip_<version>_<arch>.snap becomes rclip-<arch>.snap, like the names of the other files
+          for snap in artifacts/*.snap; do
+            mv "$snap" "artifacts/rclip-${snap##*_}"
+          done
       - name: Get previous public release tag
         id: previous_release
         env:
@@ -436,11 +367,11 @@ jobs:
           )
           echo "tag=$previous_tag" >> "$GITHUB_OUTPUT"
           echo "Previous public release tag: ${previous_tag:-<none>}"
-      - name: Publish corresponding source before binary distributions
+      - name: Create Release
         uses: ncipollo/release-action@v1
         with:
           name: ${{ github.ref_name }}
-          artifacts: source/*
+          artifacts: artifacts/*
           allowUpdates: true
           artifactErrorsFailBuild: true
           generateReleaseNotes: true
@@ -448,52 +379,17 @@ jobs:
           prerelease: ${{ needs.parse_tag.outputs.is_stable_version == 'false' }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
-  windows-test:
-    needs: [parse_tag, windows-build]
-    runs-on: windows-2022
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v8
-        with:
-          name: windows
-      - name: Install MSI
-        run: |
-          $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/i rclip-${{ needs.parse_tag.outputs.version }}.msi /quiet /norestart'
-          if ($process.ExitCode -notin 0, 3010) { throw "msiexec failed with exit code $($process.ExitCode)" }
-      - uses: ./.github/actions/test-system-rclip
-        env:
-          HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
-
-  create_release:
-    needs: [parse_tag, pypi-release, snap-release, appimage-test, windows-test, source-release]
-    # the windows job doesn't run for pre-releases, but we need to create a release for pre-releases too
-    if: ${{ github.event_name == 'push' && !cancelled() }}
+  brew:
+    # the formula downloads the binaries from the GitHub release
+    needs: [parse_tag, create_release]
+    if: ${{ !cancelled() && needs.create_release.result == 'success' && needs.parse_tag.outputs.is_stable_version == 'true' }}
     runs-on: ubuntu-22.04
-    permissions:
-      contents: write
     steps:
-      # if any of the needs jobs fail, we don't want to create a release
-      # this is needed because the condition above allows skipped dependencies
-      - if: ${{ contains(needs.*.result, 'failure') }}
-        run: exit 1
       - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v8
-        with:
-          path: artifacts/
-      - name: Rename snaps for GitHub releases page
+      - name: Setup git
         run: |
-          for snap in artifacts/snap-*/*.snap; do
-            mv "$snap" "${snap//_/-}"
-          done
-      - name: Rename AppImage for GitHub releases page
-        run: mv artifacts/appimage/rclip-${{ needs.parse_tag.outputs.version }}-x86_64.AppImage artifacts/appimage/rclip-${{ needs.parse_tag.outputs.version }}-amd64.AppImage
-      - name: Create Release
-        uses: ncipollo/release-action@v1
-        with:
-          name: ${{ github.ref_name }}
-          artifacts: artifacts/pypi/rclip-*,artifacts/snap-amd64/rclip-*.snap,artifacts/snap-arm64/rclip-*.snap,artifacts/appimage/rclip-*.AppImage,artifacts/windows/rclip-*.msi,artifacts/**/*.cdx.json,artifacts/**/*compliance.json
-          allowUpdates: true
-          artifactErrorsFailBuild: true
-          omitBodyDuringUpdate: true
-          prerelease: ${{ needs.parse_tag.outputs.is_stable_version == 'false' }}
-          token: ${{ secrets.GITHUB_TOKEN }}
+          git config --global user.email "zhibot.gh@gmail.com"
+          git config --global user.name "Zhi Bot"
+      - run: make release-brew
+        env:
+          GITHUB_TOKEN: ${{ secrets.ZHIBOT_GITHUB_TOKEN }}

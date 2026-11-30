@@ -1,0 +1,35 @@
+name: Sign a Windows file
+description: Signs a file in place with the project's code signing certificate through SSL.com eSigner
+
+inputs:
+  file:
+    description: The file to sign
+    required: true
+  username:
+    required: true
+  password:
+    required: true
+  totp-secret:
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      env:
+        FILE: ${{ inputs.file }}
+        ES_USERNAME: ${{ inputs.username }}
+        ES_PASSWORD: ${{ inputs.password }}
+        ES_TOTP_SECRET: ${{ inputs.totp-secret }}
+      run: |
+        $file = Resolve-Path $env:FILE
+        $tool = Join-Path $env:RUNNER_TEMP CodeSignTool
+        $signed = Join-Path $env:RUNNER_TEMP signed
+        Invoke-WebRequest -URI https://d1smxttentwwqu.cloudfront.net/wp-content/uploads/2023/11/CodeSignTool-v1.2.7-windows.zip -OutFile "$tool.zip"
+        if ( ( Get-FileHash -Algorithm SHA256 "$tool.zip" ).Hash -ne 'AC9CDBFF6D482DBC1107ABC8789570F57ECF85773332BBA466CB3E00CE0BB841' ) { throw 'hash does not match' }
+        Expand-Archive -Path "$tool.zip" -DestinationPath $tool -Force
+        New-Item -ItemType Directory -Force $signed | Out-Null
+        Push-Location "$tool/CodeSignTool-v1.2.7-windows"
+        & ./CodeSignTool.bat sign -input_file_path="$file" -username="$env:ES_USERNAME" -password="$env:ES_PASSWORD" -totp_secret="$env:ES_TOTP_SECRET" -output_dir_path="$signed"
+        Pop-Location
+        Move-Item -Force (Join-Path $signed (Split-Path -Leaf $file)) $file

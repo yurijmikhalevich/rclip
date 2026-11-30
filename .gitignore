@@ -138,14 +138,6 @@ dmypy.json
 # Cython debug symbols
 cython_debug/
 
-# AppImage
-AppDir
-appimage-builder-cache
-appimage-build
-*.AppImage
-*.AppImage.zsync
-requirements.txt
-
 # snapcraft
 *.snap
 /snap/local/
@@ -156,3 +148,6 @@ benchmarks/datasets
 
 # Model files for development/testing
 models/
+
+# the files of the snap, laid out by the release workflow
+snap-root/

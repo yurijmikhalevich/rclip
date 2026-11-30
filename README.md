@@ -30,30 +30,51 @@ rclip "an orange cat"
 
 ### Linux
 
+#### Standalone binary
+
+Searches any folder and runs on any distribution with glibc 2.35 or newer, such as Ubuntu 22.04,
+Debian 12, Fedora 36, and later:
+
+```bash
+curl -fsSL https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-$(uname -m)-unknown-linux-gnu.tar.gz | tar xz
+sudo mv rclip-*-unknown-linux-gnu/rclip /usr/local/bin/
+```
+
+Run the same commands to update it.
+
+#### Snap
+
+Updates automatically:
+
 ```bash
 sudo snap install rclip
 ```
 
+The snap can only search non-hidden folders in your home directory and, after
+`sudo snap connect rclip:removable-media`, drives mounted under `/media` and `/mnt`.
+
 <details>
-  <summary>Alternative options (AppImage and <code>pip</code>)</summary>
+  <summary>Moving the index from the snap to the standalone binary</summary>
 
-  If your distribution doesn't support [snap](https://snapcraft.io/rclip):
-
-  #### AppImage (self-contained x86_64 executable)
-
-  1. Download the AppImage from the [latest release](https://github.com/yurijmikhalevich/rclip/releases/latest).
-
-  2. Install it:
+  The snap keeps its own index. To keep it, copy it before you run the standalone binary for the
+  first time and before you remove the snap:
 
   ```bash
-  chmod +x <downloaded AppImage filename>
-  sudo mv <downloaded AppImage filename> /usr/local/bin/rclip
+  mkdir -p ~/.local/share
+  cp -r ~/snap/rclip/current/.local/share/rclip ~/.local/share/
+  sudo snap remove rclip
+  ```
+</details>
+
+<details>
+  <summary>Alternative options (<code>pip</code> and Homebrew)</summary>
+
+  ```bash
+  pip install rclip
   ```
 
-  #### Using <code>pip</code>
-
   ```bash
-  pip install --extra-index-url https://download.pytorch.org/whl/cpu rclip
+  brew install yurijmikhalevich/tap/rclip
   ```
 </details>
 
@@ -66,19 +87,28 @@ brew install yurijmikhalevich/tap/rclip
 **Note:** only Apple Silicon (arm64) Macs are supported.
 
 <details>
-  <summary>Alternative option (<code>pip</code>)</summary>
+  <summary>Alternative options (<code>pip</code> and standalone binary)</summary>
 
   ```bash
   pip install rclip
+  ```
+
+  ```bash
+  curl -fsSL https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-aarch64-apple-darwin.tar.gz | tar xz
+  sudo mkdir -p /usr/local/bin
+  sudo mv rclip-aarch64-apple-darwin/rclip /usr/local/bin/
   ```
 </details>
 
 ### Windows
 
-Download and run the `*.msi` installer from the [latest release](https://github.com/yurijmikhalevich/rclip/releases/latest).
+Download and run the [installer](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip.msi).
 
 <details>
-  <summary>Alternative option (<code>pip</code>)</summary>
+  <summary>Alternative options (portable and <code>pip</code>)</summary>
+
+  For a portable copy, extract [rclip-x86_64-pc-windows-msvc.zip](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-x86_64-pc-windows-msvc.zip)
+  and add the extracted folder to your `PATH`.
 
   ```bash
   pip install rclip
@@ -287,11 +317,11 @@ The build downloads a prebuilt ONNX Runtime and compiles libjpeg-turbo, SQLite, 
 
 ## Distribution compliance
 
-Self-contained rclip bundles include a `THIRD_PARTY_NOTICES.txt` file and the
-complete licence and patent notices for their redistributed dependencies. Each
-GitHub release also includes CycloneDX SBOMs and corresponding rawpy/LibRaw and
-textual-image source archives. The reviewed dependency and codec policy is
-documented in [`compliance/`](compliance/README.md).
+Every rclip download includes a `THIRD_PARTY_NOTICES.txt` file with the complete
+licence and patent notices of the software compiled into the binary. Each
+GitHub release also includes a CycloneDX SBOM for every platform and the source
+code of the LibRaw version it was built with. The reviewed dependency and codec
+policy is documented in [`compliance/`](compliance/README.md).
 
 The separately downloaded model includes its model card, attribution, and the
 MIT notices for OpenCLIP and the OpenAI CLIP tokenizer and vocabulary.
