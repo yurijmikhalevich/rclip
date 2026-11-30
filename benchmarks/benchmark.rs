@@ -4,6 +4,7 @@
 //!
 //! `benchmarks/README.md` explains how to get the datasets and lists the expected results.
 
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -19,7 +20,7 @@ fn main() -> Result<()> {
   let datasets =
     std::env::var_os("BENCHMARK_DATASET_DIR").map_or_else(|| PathBuf::from("benchmarks/datasets"), PathBuf::from);
   let batch_size = match std::env::var("BENCHMARK_BATCH_SIZE") {
-    Ok(value) => value.parse().context("BENCHMARK_BATCH_SIZE must be a number")?,
+    Ok(value) => value.parse::<NonZeroUsize>().context("BENCHMARK_BATCH_SIZE must be a positive number")?.get(),
     Err(_) => 256,
   };
   let files = ModelFiles::new(&rclip::paths::datadir()?);
