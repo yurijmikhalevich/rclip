@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+reviews:
+  high_level_summary_in_walkthrough: true
+  collapse_walkthrough: false
+  poem: true
+  finishing_touches:
+    unit_tests:
+      enabled: false
+  path_filters:
+    # third-party sources, which rclip doesn't patch
+    - "!vendor/**"
+    # binary test images, which CodeRabbit can't diff
+    - "!src/imaging/testdata/**"
