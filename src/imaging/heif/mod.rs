@@ -38,7 +38,7 @@ mod tests {
   /// A 1600x1200 image, or `None` on Windows without the HEIF and HEVC extensions (CI runners lack
   /// them).
   fn large_heic() -> Option<Vec<u8>> {
-    let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/fixtures/large.heic")).unwrap();
+    let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/large.heic")).unwrap();
     if cfg!(windows) && matches!(decode(&data, "heic", None, None), Err(ImageError::Decode(_))) {
       eprintln!("skipping: the operating system HEIF codec is unavailable");
       return None;
