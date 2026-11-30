@@ -396,6 +396,11 @@ mod tests {
     }
     let (locked, filter) = (root.path().join("locked"), PathFilter::new(None, false, false));
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    if !fs::read_dir(&locked).is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied) {
+      // A privileged user, such as root in a container, can read it anyway, so there is nothing to check.
+      fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+      return;
+    }
     let (paths, unreadable) = (walked(root.path(), &filter), unreadable(root.path(), &filter));
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(paths, ["a.jpg", "z/d.jpg"]);
