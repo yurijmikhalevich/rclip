@@ -2,7 +2,7 @@
 //! from an empty index.
 //!
 //! `RCLIP_TEST_RUN_SYSTEM_RCLIP=true` tests the rclip on `PATH` instead of Cargo's build, as the release pipeline
-//! does for each package. That rclip must be able to access the data directory: the snap, for example, only sees
+//! does for each package. That rclip must be able to access the data directory: the snap, for example, sees only
 //! non-hidden directories under home.
 
 use std::io::{BufRead, BufReader, Write};
@@ -219,7 +219,7 @@ fn search_by_image() {
 }
 
 /// The pixel limit keeps indexing from running out of memory on huge images; an image the user
-/// searches by is read regardless of it.
+/// searches by is read regardless.
 #[test]
 fn searches_by_an_image_larger_than_the_pixel_limit() {
   let run = Run::new();

@@ -142,7 +142,7 @@ mod tests {
     assert!(matches!(decode(&data, "heic", None, None), Err(ImageError::Decode(_))));
   }
 
-  /// A smooth gradient, which JPEG compresses with little loss, in color or in grayscale.
+  /// A smooth gradient, which JPEG compresses with little loss.
   fn gradient(width: u32, height: u32, color: bool, format: ImageFormat) -> Vec<u8> {
     let image = DynamicImage::ImageRgb8(image::RgbImage::from_fn(width, height, |x, y| {
       let value = ((x * 255 / width + y * 255 / height) / 2) as u8;

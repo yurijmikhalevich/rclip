@@ -424,7 +424,7 @@ fn progress_style(known_total: bool) -> ProgressStyle {
 }
 
 fn progress_bar() -> ProgressBar {
-  // The progress of the many indexing runs in the tests would clutter the test output.
+  // The many indexing runs in the tests would clutter their output.
   let target = if cfg!(test) { ProgressDrawTarget::hidden() } else { ProgressDrawTarget::stderr() };
   let progress = ProgressBar::with_draw_target(None, target);
   progress.set_style(progress_style(false));
@@ -444,18 +444,17 @@ mod tests {
   use crate::model::download::ModelFiles;
   use crate::search::Search;
 
-  /// A directory of images and an index that a fake model keeps in sync with it. The model embeds an image as
-  /// the value of its first pixel, so images of different shades get different vectors.
+  /// A directory of images and its index, kept in sync by a fake model that embeds an image as its first pixel's
+  /// value, so images of different shades get different vectors.
   struct Library {
-    /// Declared before the directory to be closed before the directory is removed.
+    /// Declared before `directory` so that it is closed before the directory is removed.
     db: Db,
     directory: tempfile::TempDir,
-    /// The number of images in every batch the model has encoded.
+    /// The size of each batch the model has encoded.
     batches: Arc<Mutex<Vec<usize>>>,
-    /// How long the model takes to encode a batch.
     encoding_time: Cell<Duration>,
-    /// The modification time of the last written file, in seconds. Every write gets a later one, as files
-    /// written in quick succession can otherwise share a modification time and a size.
+    /// The modification time of the last written file, in seconds. Each write advances it, as files written in
+    /// quick succession could otherwise share a modification time and a size.
     clock: Cell<u64>,
   }
 
@@ -478,7 +477,7 @@ mod tests {
       self.directory.path().join("photos").into_os_string().into_string().unwrap()
     }
 
-    /// The path of a file given relative to the indexed directory with `/` separators.
+    /// The path of `name`, given relative to the indexed directory with `/` separators.
     fn path(&self, name: &str) -> String {
       format!("{}{MAIN_SEPARATOR}{}", self.root(), name.replace('/', MAIN_SEPARATOR_STR))
     }
@@ -510,12 +509,11 @@ mod tests {
       ensure_index(&self.db, encoder, filter, directory, &options).unwrap();
     }
 
-    /// How many images the model has encoded.
     fn encoded(&self) -> usize {
       self.batches.lock().unwrap().iter().sum()
     }
 
-    /// The images in the index that are not marked as deleted, relative to the indexed directory.
+    /// The indexed images not marked as deleted, relative to the indexed directory.
     fn images(&self) -> Vec<String> {
       let root = self.root();
       let mut images: Vec<String> =
@@ -568,7 +566,6 @@ mod tests {
     std::fs::File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
   }
 
-  /// An encoded square image of one shade of gray.
   fn png(side: u32, shade: u8) -> Vec<u8> {
     let mut data = std::io::Cursor::new(Vec::new());
     let image = image::RgbImage::from_pixel(side, side, image::Rgb([shade; 3]));
@@ -597,7 +594,7 @@ mod tests {
     library.write("a.png", &png(2, 10));
     library.write("b.png", &png(2, 20));
     library.index();
-    // the data version changes when another connection commits a change to the index
+    // `data_version` changes only when another connection commits
     let observer = rusqlite::Connection::open(library.directory.path().join("db.sqlite3")).unwrap();
     let data_version = || observer.pragma_query_value(None, "data_version", |row| row.get::<_, i64>(0)).unwrap();
     let up_to_date = data_version();
@@ -767,14 +764,12 @@ mod tests {
     }
   }
 
-  /// Applies random changes to a directory and checks after each indexing run that exactly the readable images
-  /// on disk are in the index, and that every other image in the index is marked as deleted.
   #[test]
   fn tracks_images_through_random_changes() {
     let library = Library::new();
     let (photos, removed) = (library.root(), library.directory.path().join("removed"));
     std::fs::create_dir(&removed).unwrap();
-    // a linear congruential generator, which makes the same changes on every run
+    // a seeded linear congruential generator makes every run apply the same changes
     let mut seed = 372u64;
     let mut random = |bound: usize| {
       seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);

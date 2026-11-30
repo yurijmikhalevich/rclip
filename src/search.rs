@@ -85,7 +85,6 @@ impl Search<'_> {
     self.rank(&features, &excluded, top_k, cancel)
   }
 
-  /// Returns the `top_k` indexed images that match `features` best, leaving out the `excluded` paths.
   fn rank(
     &self,
     features: &[f64],
@@ -236,7 +235,7 @@ mod tests {
     values.into_iter().flat_map(f32::to_le_bytes).collect()
   }
 
-  /// Converts a path written with `/` to the platform's separators, at which the exclusions split paths.
+  /// The exclusions split paths at the platform's separator.
   fn native(path: &str) -> String {
     path.replace('/', std::path::MAIN_SEPARATOR_STR)
   }

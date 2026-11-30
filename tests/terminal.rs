@@ -4,8 +4,8 @@
 //! for Kitty's `kitten`. The ignored tests need the real one instead; run them inside a Kitty
 //! terminal with `cargo test --release --test terminal -- --ignored`.
 //!
-//! Like the tests in `e2e.rs`, the ones that need the model share it in one data directory and run
-//! one at a time, each starting from an empty index.
+//! As in `e2e.rs`, the tests that need the model share one data directory and run one at a time,
+//! each starting from an empty index.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -51,7 +51,7 @@ fn rejects_unusable_terminals_and_arguments_before_setting_up() {
     assert!(!datadir.exists(), "{args:?} got as far as creating the data directory");
     (output.status.code(), String::from_utf8(output.stderr).unwrap())
   };
-  // The output is captured here, so it is not a terminal.
+  // The captured output is not a terminal.
   let not_a_terminal = |mode: &str| (Some(1), format!("rclip: {mode} requires a terminal (stdout is not a TTY)\n"));
   assert_eq!(run(&["--interactive"]), not_a_terminal("interactive mode"));
   assert_eq!(run(&["cat", "--preview"]), not_a_terminal("image preview"));
@@ -224,8 +224,8 @@ mod interactive {
 
   impl Tui {
     /// Starts `command` as the interactive UI in a 120x40 pseudo-terminal. With `own_terminal` it is
-    /// the UI's controlling terminal, like in a real terminal session; without, the programs the UI
-    /// runs still talk to the terminal the tests run in.
+    /// the UI's controlling terminal, as in a real session; without, the programs the UI runs still
+    /// talk to the terminal the tests run in.
     fn start(mut command: Command, own_terminal: bool) -> Self {
       // SAFETY: openpty fills in the two descriptors, which are then owned by the returned values.
       let (controller, device) = unsafe {
@@ -474,7 +474,6 @@ esac
     tui.send("y");
     tui.wait_for("Kitty did not respond in time");
     std::fs::remove_file(hangs).unwrap();
-    // kitten's own failures are reported too.
     let denied = kitten.path().join("denied");
     std::fs::write(&denied, "").unwrap();
     tui.send("y");
@@ -565,8 +564,7 @@ esac
     output.stdout
   }
 
-  /// Copies an image through the Kitty terminal the tests run in, by way of its real `kitten`, and
-  /// reads it back from the system clipboard with `xclip` (or `osascript` on macOS).
+  /// Copies through the Kitty terminal the tests run in, by way of its real `kitten`.
   #[test]
   #[ignore = "needs to run inside a Kitty terminal"]
   fn kitty_copies_the_image_to_the_system_clipboard() {

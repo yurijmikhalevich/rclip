@@ -71,8 +71,8 @@ mod tests {
 
   #[test]
   fn crops_the_center_rounding_half_pixel_offsets_to_even_like_python() {
-    // Red holds the column and green holds the row, so the first value of a plane shows where the
-    // crop starts. A shorter side of 256 means that the image is cropped without resizing.
+    // Red holds the column and green the row, so a plane's first value shows where the crop starts.
+    // A shorter side of 256 crops without resizing.
     let coordinates = |width: u32, height: u32| RgbImage {
       width,
       height,

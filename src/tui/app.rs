@@ -440,8 +440,7 @@ impl App {
     }
   }
 
-  /// Moves the focus to the search field and selects the query, so that typing starts a new one, like
-  /// text fields do when they get the focus from the keyboard.
+  /// Selects the query so that typing starts a new one, as text fields do when focused from the keyboard.
   fn focus_search(&mut self) {
     self.focus = Focus::Search;
     self.input.select_all();
@@ -883,7 +882,6 @@ mod tests {
       app.on_key(key(code));
       assert_eq!(app.next_deadline(), None, "{code:?}");
     }
-    // Clearing the query browses all images again.
     for _ in 0..3 {
       app.on_key(key(KeyCode::Backspace));
     }
@@ -1065,7 +1063,6 @@ mod tests {
     }
     assert_eq!((app.view, app.focus), (View::Detail, Focus::Results));
 
-    // Clearing the query browses again and shows the first image.
     library.total = 1;
     app.on_key(key(KeyCode::Char('/')));
     app.on_key(key(KeyCode::Backspace));

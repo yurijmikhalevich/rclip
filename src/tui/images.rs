@@ -561,7 +561,7 @@ mod tests {
     ImageKey { path: path.into(), ..key(Fit::Natural, (10, 10)) }
   }
 
-  /// Finishes loading `key` the way a loader thread does: `Ok` with the image's decoded size, or an error.
+  /// Finishes loading `key` as a loader thread does, with the image's decoded size or an error.
   fn load(images: &mut Images, key: &ImageKey, result: Result<usize, &str>) -> bool {
     images.loader.state.lock().unwrap().jobs.retain(|job| job != key);
     let prepared = |decoded_bytes| Prepared { png: b"png".to_vec(), cells: (2, 1), offset: (4, 4), decoded_bytes };
@@ -588,7 +588,6 @@ mod tests {
     String::from_utf8(output).unwrap()
   }
 
-  /// The paths of the images waiting to be loaded.
   fn queued(images: &Images) -> Vec<String> {
     images.loader.state.lock().unwrap().jobs.iter().map(|key| key.path.clone()).collect()
   }
@@ -656,7 +655,6 @@ mod tests {
     frame(&mut images, &[&d]);
     assert_eq!(flushed(&mut images), deletion(1));
     assert_eq!(frame(&mut images, &[&c, &d])[0], ids[2]);
-    // Showing a freed image again loads and transmits it again.
     assert_eq!(frame(&mut images, &[&a, &d])[0], None);
     assert_eq!(queued(&images), ["a.jpg"]);
   }

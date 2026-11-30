@@ -35,8 +35,8 @@ mod tests {
   use crate::imaging::preprocess::IMAGE_SIZE;
   use crate::imaging::{ImageError, decode};
 
-  /// A 1600x1200 image, or `None` where Windows has no HEIF and HEVC extensions installed (CI
-  /// runners lack them), in which case the test has nothing to check.
+  /// A 1600x1200 image, or `None` on Windows without the HEIF and HEVC extensions (CI runners lack
+  /// them).
   fn large_heic() -> Option<Vec<u8>> {
     let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/fixtures/large.heic")).unwrap();
     if cfg!(windows) && matches!(decode(&data, "heic", None, None), Err(ImageError::Decode(_))) {

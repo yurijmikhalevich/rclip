@@ -489,7 +489,7 @@ mod tests {
       self.press(KeyCode::Enter)
     }
 
-    /// Answers the requests in `effects` with `paths`, scored if they are search results, and returns the requests.
+    /// Answers the requests in `effects` with `paths`, scored for searches, and returns the requests.
     fn respond(&mut self, effects: Vec<Effect>, paths: &[String], more: Option<ImageCursor>) -> Vec<Request> {
       let mut requests = Vec::new();
       for effect in effects {
@@ -504,7 +504,6 @@ mod tests {
       requests
     }
 
-    /// Draws a frame and returns the lines on the screen.
     fn draw(&mut self) -> Vec<String> {
       self.images.begin_frame();
       let Screen { app, images, terminal, hits, .. } = self;
@@ -542,7 +541,6 @@ mod tests {
       }
     }
 
-    /// Whether the last frame drew an image inside `area`.
     fn shows_image_in(&self, area: Rect) -> bool {
       let buffer = self.terminal.backend().buffer();
       area.positions().any(|position| buffer[position].symbol().starts_with('\u{10EEEE}'))

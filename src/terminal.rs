@@ -207,7 +207,6 @@ mod tests {
 
   type Support = fn(&Environment<'_>) -> Result<(), String>;
 
-  /// Both checks, each with the flag it tells the user to override it with.
   const MODES: [(Support, &str); 2] =
     [(interactive_support, "--force-interactive"), (preview_support, "--force-preview")];
 

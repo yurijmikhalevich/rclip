@@ -52,7 +52,7 @@ pub struct Db {
 /// Scans covering fewer rows than this run on a single connection.
 const PARALLEL_SCAN_MIN_ROWS: i64 = 50_000;
 const PARALLEL_SCAN_THREADS: usize = 4;
-/// The scan of the images under a directory on a single connection, which follows the filepath index.
+/// The single-connection scan of the images under a directory.
 const VECTORS_SQL: &str =
   "SELECT filepath, vector FROM images WHERE filepath >= ? AND filepath < ? AND deleted IS NULL";
 
@@ -154,8 +154,7 @@ impl Db {
   }
 
   /// Rebuilds an index stored in small pages, which makes it smaller and faster to search.
-  /// Rebuilds an index that still uses small pages. `available_space` returns the free space in the
-  /// index directory, and `confirm` decides whether to rebuild an index that takes minutes to rebuild.
+  /// `confirm` decides whether to rebuild an index large enough to take minutes.
   fn ensure_page_size(
     &self,
     path: &Path,
@@ -340,7 +339,6 @@ impl Db {
   }
 }
 
-/// Without a terminal to ask in, the answer is yes.
 fn confirm_rebuild(images: i64, needed_space: &str) -> bool {
   if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
     return true;
@@ -434,7 +432,6 @@ mod tests {
     );
   }
 
-  /// The steps SQLite takes to run `sql`.
   fn query_plan(db: &Db, sql: &str) -> String {
     let mut statement = db.connection.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
     let parameters = rusqlite::params_from_iter(std::iter::repeat_n("", statement.parameter_count()));
@@ -546,7 +543,6 @@ mod tests {
     db.commit().unwrap();
   }
 
-  /// Opens an index the way `Db::open` does up to the rebuild, which the test then runs itself.
   fn open_without_rebuilding(path: &Path) -> Db {
     let connection = Connection::open(path).unwrap();
     connection.pragma_update(None, "page_size", PAGE_SIZE).unwrap();
