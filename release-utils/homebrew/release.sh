@@ -23,7 +23,7 @@ trap handle_exit 0 SIGHUP SIGINT SIGQUIT SIGABRT SIGTERM
 
 # Prints the URL and the checksum of the release archive for a platform.
 function archive() {
-  local name="rclip-$VERSION-$1.tar.gz"
+  local name="rclip-$1.tar.gz"
   curl -fsSL -o "$name" "$RELEASE_URL/$name"
   echo "url \"$RELEASE_URL/$name\""
   echo "      sha256 \"$(shasum -a 256 "$name" | cut -d " " -f 1)\""
