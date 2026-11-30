@@ -31,7 +31,7 @@ changes the batch size from the default of 256.
   ```bash
   hf download ILSVRC/imagenet-1k classes.py data/train_images_{0..4}.tar.gz --repo-type dataset \
     --revision 4603483700ee984ea9debe3ddbfdeae86f6489eb --local-dir benchmarks/datasets/imagenet_1k
-  for archive in benchmarks/datasets/imagenet_1k/data/*.tar.gz; do
+  for archive in benchmarks/datasets/imagenet_1k/data/train_images_*.tar.gz; do
     tar xzf "$archive" -C benchmarks/datasets/imagenet_1k/data
   done
   ```
