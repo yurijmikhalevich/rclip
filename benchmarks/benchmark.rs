@@ -132,9 +132,9 @@ fn similarity_search(model: &Model, imagenet: &ImageNet) -> Result<()> {
 }
 
 struct ImageNet {
-  /// Holds the index; deleted when the benchmark ends.
-  _datadir: tempfile::TempDir,
   db: Db,
+  /// Holds the index; deleted when the benchmark ends. Fields drop in order, so the index closes first.
+  _datadir: tempfile::TempDir,
   images: String,
   /// The class IDs with their descriptions.
   classes: Vec<(String, String)>,
