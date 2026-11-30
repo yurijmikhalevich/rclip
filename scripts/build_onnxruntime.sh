@@ -26,5 +26,5 @@ cmake --build "$work/build"
 cmake --build "$work/build" --target re2
 mkdir -p "$output"
 # ort finds the libraries by their paths in the build directory
-(cd "$work/build" && find . -name '*.a' -exec cp --parents {} "$output/" \;)
+(cd "$work/build" && find . -name '*.a' -exec cp --parents -t "$output/" {} +)
 rm -rf "${work:?}"
