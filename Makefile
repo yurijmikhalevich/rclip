@@ -21,7 +21,7 @@ test:
 	uv run pytest tests
 
 test-system-rclip:
-	RCLIP_TEST_RUN_SYSTEM_RCLIP=true cargo test --release --locked --test e2e
+	RCLIP_TEST_RCLIP=$$(command -v rclip) cargo test --release --locked --test e2e
 
 build-docker:
 	DOCKER_DEFAULT_PLATFORM=linux/amd64 docker build . -t rclip

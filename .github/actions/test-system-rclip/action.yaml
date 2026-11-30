@@ -11,15 +11,23 @@ runs:
     - name: Build the end-to-end tests
       run: cargo test --release --locked --test e2e --no-run
       shell: bash
-    - name: Print tested rclip version
+    # Found before `cargo test`, which puts its own build of rclip first on PATH on Windows
+    - name: Find the installed rclip
+      if: runner.os != 'Windows'
+      # an interactive shell reads .bashrc, which puts Linuxbrew on PATH
+      shell: bash -ieo pipefail {0}
       run: |
-        which rclip
-        rclip --version
-      # on Windows, we set the latest PATH to ensure that the action can find
-      # system rclip
-      # on other OSes, we pass -ieo pipefail to bash to ensure it reads the .bashrc
-      shell: ${{ runner.os != 'Windows' && 'bash -ieo pipefail {0}' || 'powershell -NoLogo -NonInteractive -ExecutionPolicy RemoteSigned -Command "$env:Path = [Environment]::GetEnvironmentVariable(''Path'', ''Machine'') + '';'' + [Environment]::GetEnvironmentVariable(''Path'', ''User'') + '';'' + $env:Path; & {0}"' }}
+        rclip=$(command -v rclip)
+        echo "RCLIP_TEST_RCLIP=$rclip" >> "$GITHUB_ENV"
+        "$rclip" --version
+    - name: Find the installed rclip
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        # the MSI adds rclip to PATH in the registry, which this job's environment predates
+        $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $env:Path
+        $rclip = (Get-Command rclip).Source
+        "RCLIP_TEST_RCLIP=$rclip" >> $env:GITHUB_ENV
+        & $rclip --version
     - run: cargo test --release --locked --test e2e
-      env:
-        RCLIP_TEST_RUN_SYSTEM_RCLIP: 'true'
-      shell: ${{ runner.os != 'Windows' && 'bash -ieo pipefail {0}' || 'powershell -NoLogo -NonInteractive -ExecutionPolicy RemoteSigned -Command "$env:Path = [Environment]::GetEnvironmentVariable(''Path'', ''Machine'') + '';'' + [Environment]::GetEnvironmentVariable(''Path'', ''User'') + '';'' + $env:Path; & {0}"' }}
+      shell: bash

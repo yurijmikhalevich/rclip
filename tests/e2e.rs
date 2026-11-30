@@ -1,8 +1,8 @@
 //! The tests share one data directory, so the model is downloaded only once, and run one at a time, each starting
 //! from an empty index.
 //!
-//! `RCLIP_TEST_RUN_SYSTEM_RCLIP=true` tests the rclip on `PATH` instead of Cargo's build, as the release pipeline
-//! does for each package. That rclip must be able to access the data directory: the snap, for example, sees only
+//! `RCLIP_TEST_RCLIP=<path>` tests that rclip instead of Cargo's build, as the release pipeline does for each
+//! package. That rclip must be able to access the data directory: the snap, for example, sees only
 //! non-hidden directories under home.
 
 use std::io::{BufRead, BufReader, Write};
@@ -33,8 +33,7 @@ fn fixtures() -> PathBuf {
 }
 
 fn rclip() -> Command {
-  let installed = std::env::var("RCLIP_TEST_RUN_SYSTEM_RCLIP").is_ok_and(|value| value == "true");
-  Command::new(if installed { "rclip" } else { env!("CARGO_BIN_EXE_rclip") })
+  Command::new(std::env::var_os("RCLIP_TEST_RCLIP").unwrap_or_else(|| env!("CARGO_BIN_EXE_rclip").into()))
 }
 
 struct Run {
