@@ -19,9 +19,13 @@ pub fn datadir() -> Result<PathBuf> {
 /// moves the data that earlier versions kept in the home directory there.
 fn snap_datadir(common: &Path, home_datadir: &Path) -> Result<PathBuf> {
   let datadir = common.join("rclip");
-  if home_datadir.exists() && !datadir.exists() {
-    std::fs::rename(home_datadir, &datadir)
-      .with_context(|| format!("cannot move {} to {}", home_datadir.display(), datadir.display()))?;
+  if home_datadir.exists()
+    && !datadir.exists()
+    && let Err(error) = std::fs::rename(home_datadir, &datadir)
+    // another rclip, started at the same time, may have moved it first
+    && !datadir.exists()
+  {
+    return Err(error).with_context(|| format!("cannot move {} to {}", home_datadir.display(), datadir.display()));
   }
   Ok(datadir)
 }
