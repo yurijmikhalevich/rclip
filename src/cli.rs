@@ -1,5 +1,3 @@
-//! Command-line arguments, mirroring the Python version's argparse interface.
-
 use std::ffi::OsString;
 
 use clap::error::ErrorKind;
@@ -16,12 +14,11 @@ more than text ones
 get help:
   https://github.com/yurijmikhalevich/rclip/discussions/new/choose";
 
-/// The image pixel cap selected with `--max-image-megapixels`.
+/// The pixel cap from `--max-image-megapixels`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MaxImagePixels {
   /// Chosen from the available memory.
   Auto,
-  /// No cap.
   Disabled,
   Limit(u64),
 }
@@ -157,15 +154,14 @@ fn max_image_megapixels(value: &str) -> Result<MaxImagePixels, String> {
   Ok(MaxImagePixels::Limit((megapixels * 1_000_000.0).round_ties_even() as u64))
 }
 
-/// The arguments after validation, with the derived display mode and result count.
+/// Validated arguments with the derived result count.
 #[derive(Debug)]
 pub struct Options {
   pub args: Args,
   pub top_k: usize,
 }
 
-/// argparse accepted `+` and `-` as option names (`prefix_chars="-+"`), so `rclip cat + dog - fence`
-/// works; clap cannot declare such options, so translate them before parsing.
+/// Clap cannot declare `+` and `-` options, so `rclip cat + dog - fence` is translated before parsing.
 fn translate_sign_options(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
   let mut translated = Vec::new();
   let mut options_ended = false;

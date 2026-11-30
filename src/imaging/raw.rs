@@ -1,5 +1,3 @@
-//! RAW decoding through LibRaw, mirroring what the Python version does with rawpy.
-
 use std::ffi::{CStr, c_char, c_int, c_uint, c_ushort, c_void};
 
 use super::preprocess::IMAGE_SIZE;
@@ -8,13 +6,11 @@ use super::{ImageError, RgbImage, check_pixel_limit};
 // LibRaw decodes deflate-compressed DNGs with zlib; referencing the crate makes sure it is linked.
 use libz_sys as _;
 
-/// Decodes a RAW file, turning the embedded preview upright by its EXIF orientation; LibRaw's own processing
-/// already turns its output upright.
+/// Only the embedded preview needs turning upright by its EXIF orientation; LibRaw's processing outputs upright pixels.
 pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Result<RgbImage, ImageError> {
   let raw = LibRaw::open(data)?;
-  // The embedded JPEG preview is usually large enough for the model input and far cheaper to
-  // decode than demosaicing the whole sensor, so prefer it and fall back to processing otherwise,
-  // including when the preview is broken.
+  // The embedded JPEG preview is usually large enough for the model input and far cheaper to decode than
+  // demosaicing the sensor, so prefer it and process the sensor only when the preview is too small or broken.
   if let Some(jpeg) = raw.jpeg_thumbnail()
     // A reduction must not take the preview below the size that makes it usable.
     && let Ok(preview) = super::jpeg::decode(&jpeg, max_pixels, min_side.map(|side| side.max(IMAGE_SIZE)))
@@ -92,13 +88,11 @@ impl LibRaw {
     (kind == LIBRAW_IMAGE_JPEG).then_some(image.pixels)
   }
 
-  /// The size of the sensor data that processing unpacks.
   fn raw_size(&self) -> (u32, u32) {
     // SAFETY: the handle is valid and opened.
     unsafe { (libraw_get_raw_width(self.0).unsigned_abs(), libraw_get_raw_height(self.0).unsigned_abs()) }
   }
 
-  /// Equivalent to rawpy's `postprocess(half_size=True)` with its default parameters.
   fn process_half_size(&self) -> Result<RgbImage, ImageError> {
     // SAFETY: the handle is valid and opened.
     unsafe {
@@ -113,8 +107,7 @@ impl LibRaw {
     Ok(image)
   }
 
-  /// Copies an image produced by LibRaw and frees LibRaw's copy. JPEG thumbnails are returned as
-  /// their encoded bytes in `pixels`.
+  /// Copies out and frees an image LibRaw made. A JPEG thumbnail's encoded bytes are returned in `pixels`.
   fn take_image(
     &self,
     make: unsafe extern "C" fn(*mut LibRawData, *mut c_int) -> *mut ProcessedImage,

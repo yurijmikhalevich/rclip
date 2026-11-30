@@ -1,7 +1,5 @@
-//! The interactive UI's state and behavior, independent of the terminal.
-//!
-//! Input events update the state and return [`Effect`]s (searches to start, paths to copy, ...)
-//! for the event loop to carry out, which keeps this module free of I/O and easy to test.
+//! Input events update the state and return [`Effect`]s (searches to start, paths to copy, ...) for the event loop to
+//! carry out, which keeps this module free of I/O and easy to test.
 
 use std::time::{Duration, Instant};
 
@@ -10,7 +8,6 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::worker::{Request, Response, TuiResult};
 use crate::db::ImageCursor;
 
-/// Searches start this long after the last keystroke.
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
 const NOTIFICATION_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -43,7 +40,6 @@ pub struct Notification {
   pub expires: Instant,
 }
 
-/// A single-line text field.
 #[derive(Debug, Default)]
 pub struct Input {
   pub text: String,
@@ -115,7 +111,7 @@ impl Input {
   }
 }
 
-/// Grid geometry from the last frame, used to move between rows and to scroll.
+/// Grid geometry from the last frame.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GridGeometry {
   pub columns: usize,
@@ -156,7 +152,7 @@ pub struct App {
 }
 
 impl App {
-  /// Creates the app and starts browsing all images, as the Python version does on mount.
+  /// The returned effects start browsing all images.
   pub fn new(directory: String, batch_size: usize) -> (Self, Vec<Effect>) {
     let mut app = App {
       directory,
@@ -230,7 +226,6 @@ impl App {
     generation == self.generation && self.input.query() == query
   }
 
-  /// Applies a finished search or browse request.
   pub fn on_response(&mut self, response: Response) -> Vec<Effect> {
     let (query, append) = match &response.request {
       Request::Search(query) => (query.as_str(), false),
@@ -321,8 +316,8 @@ impl App {
     vec![Effect::Request(self.generation, Request::Browse(Some(cursor)))]
   }
 
-  /// Called after each frame: loads more results once the grid is scrolled near its end, or the
-  /// detail view nears the last loaded result.
+  /// Call after each frame: loads more results once the grid is scrolled near its end or the detail view nears the
+  /// last loaded result.
   pub fn after_frame(&mut self, grid_lines: usize) -> Vec<Effect> {
     if self.page_failed {
       return Vec::new();

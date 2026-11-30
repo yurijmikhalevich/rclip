@@ -1,5 +1,3 @@
-//! Ranking indexed images against a query and listing them for browsing.
-
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::{BinaryHeap, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -32,7 +30,6 @@ impl PartialOrd for SearchResult {
 
 impl Eq for SearchResult {}
 
-/// Raised when a search is cancelled through its cancellation flag.
 #[derive(Debug, thiserror::Error)]
 #[error("cancelled")]
 pub struct Cancelled;
@@ -83,7 +80,6 @@ impl Search<'_> {
     check(cancel)?;
     let features: FeatureVector = positive_features.iter().zip(&negative_features).map(|(p, n)| p - n).collect();
 
-    // Images used as queries are excluded from the results.
     let cwd = std::env::current_dir().map_err(|error| anyhow!("cannot get the current directory: {error}"))?;
     let excluded = query_image_paths(&cwd, positive.iter().chain(query.subtract));
 
@@ -206,7 +202,7 @@ fn query_image_paths<'a>(cwd: &Path, queries: impl Iterator<Item = &'a String>) 
     .collect()
 }
 
-/// `os.path.abspath`: joins `path` to `cwd` and normalizes `.` and `..` lexically.
+/// Joins `path` to `cwd` and normalizes `.` and `..` lexically.
 pub fn absolute_path(cwd: &Path, path: &str) -> PathBuf {
   let joined = cwd.join(path);
   let mut normalized = PathBuf::new();

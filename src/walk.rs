@@ -1,5 +1,3 @@
-//! Directory traversal and the path filters shared by indexing, search, and browsing.
-
 use std::collections::HashSet;
 use std::fs::{self, Metadata};
 use std::path::{MAIN_SEPARATOR, PathBuf};
@@ -10,7 +8,6 @@ use crate::imaging::{IMAGE_EXT, IMAGE_RAW_EXT};
 
 pub const DEFAULT_EXCLUDE_DIRS: &[&str] = &["@eaDir", "node_modules", ".git", "System Volume Information"];
 
-/// Decides which files and directories rclip looks at.
 #[derive(Clone, Debug)]
 pub struct PathFilter {
   exclude_dirs: Vec<String>,
@@ -28,11 +25,10 @@ impl PathFilter {
     PathFilter { exclude_dirs, skip_hidden: !include_hidden, extensions }
   }
 
-  /// Whether a file name has a supported image extension (and something before it).
   pub fn is_image_name(&self, name: &str) -> bool {
     match name.rsplit_once('.') {
       Some((stem, extension)) if !stem.is_empty() => {
-        // Extensions are ASCII, so lowercasing only ASCII keeps the comparison exact.
+        // extensions are ASCII, so ASCII lowercasing compares them exactly
         self.extensions.contains(extension.to_ascii_lowercase().as_str())
       }
       _ => false,
@@ -43,10 +39,8 @@ impl PathFilter {
     self.skip_hidden && name.starts_with('.')
   }
 
-  /// Whether a directory, given relative to the walk root, is excluded.
-  ///
-  /// Equivalent to the Python version's `^.+/(dir1|dir2)(/.+)?$` match against `./<relative>`:
-  /// an excluded name must appear right after a separator and end at a separator or the end.
+  /// `relative_dir` is relative to the walk root. In `./<relative_dir>`, an excluded name must start right after a
+  /// separator and end at a separator or the end.
   fn is_excluded_dir(&self, relative_dir: &str) -> bool {
     let path = format!(".{MAIN_SEPARATOR}{relative_dir}");
     // Every separator is tried, since an excluded `a/b` can start inside an earlier partial match.
@@ -58,8 +52,7 @@ impl PathFilter {
     })
   }
 
-  /// Whether an indexed file under `directory` should be hidden from search and browsing, so that
-  /// the exclusion flags behave the same as during indexing.
+  /// Whether an indexed file under `directory` is excluded, so search and browsing hide what indexing skips.
   pub fn is_excluded(&self, filepath: &str, directory: &str) -> bool {
     let relative = relative_path(filepath, directory);
     if self.skip_hidden && relative.split(MAIN_SEPARATOR).any(|part| part.starts_with('.')) {
@@ -89,7 +82,6 @@ pub enum WalkIssue {
   /// A directory could not be listed, or an entry such as a symlink to an inaccessible target could not be
   /// inspected; its previously indexed images must be kept as they are.
   UnreadableDir(String, std::io::Error),
-  /// A file's metadata could not be read.
   Metadata(String, std::io::Error),
   /// A path is not valid UTF-8 and cannot be stored in the index.
   NonUtf8(PathBuf),
@@ -217,8 +209,8 @@ fn walk_paths(root: &str, filter: &PathFilter, mut visit: impl FnMut(Found) -> b
         } else {
           real_dir.path.join(name)
         };
-        // A symlink back to a directory on its own branch would repeat forever; other aliases are walked like
-        // the Python version walks them, so each of their paths stays indexed.
+        // A symlink back to a directory on its own branch would repeat forever; other aliases are walked, so each of
+        // their paths stays indexed.
         if std::iter::successors(Some(&real_dir), |dir| dir.parent.as_ref()).any(|dir| dir.path == real_path) {
           continue;
         }
@@ -234,8 +226,7 @@ fn join(dir: &str, name: &str) -> String {
   if dir.ends_with(MAIN_SEPARATOR) { format!("{dir}{name}") } else { format!("{dir}{MAIN_SEPARATOR}{name}") }
 }
 
-/// The modification time as CPython's `os.stat().st_mtime` computes it, bit for bit, so that an
-/// index built by the Python version is recognized as up to date.
+/// Matches CPython's `os.stat().st_mtime` bit for bit, so indexes built by the Python version stay up to date.
 #[cfg(unix)]
 pub fn modified_at(metadata: &Metadata) -> f64 {
   use std::os::unix::fs::MetadataExt;
@@ -255,7 +246,6 @@ pub fn modified_at(metadata: &Metadata) -> f64 {
 mod tests {
   use super::*;
 
-  /// Converts a path written with `/` to the platform's separators.
   fn native(path: &str) -> String {
     path.replace('/', std::path::MAIN_SEPARATOR_STR)
   }

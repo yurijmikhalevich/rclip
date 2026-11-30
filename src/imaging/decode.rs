@@ -7,8 +7,8 @@ use super::{IMAGE_RAW_EXT, ImageError, RgbImage, check_pixel_limit, heif, jp2, j
 
 /// Decodes an encoded image into upright RGB pixels.
 ///
-/// Like Pillow, the format is detected from the file contents, except that RAW files are selected by `extension`:
-/// most RAW formats are TIFF files underneath, so their contents can't tell them apart from TIFFs.
+/// The format is detected from the contents, except that RAW files are selected by `extension`: most RAW formats
+/// are TIFF files underneath, so their contents can't tell them apart from TIFFs.
 ///
 /// `max_pixels` of `None` disables the decompression-bomb cap. `min_side` lets the JPEG, JPEG 2000, and
 /// HEIF decoders downscale while decoding, which skips most of the work for camera-sized photos, as long
@@ -28,8 +28,7 @@ pub fn decode(
   }
 }
 
-/// Decodes an image for display, flattening transparency onto `background` the way the Python
-/// version's interactive UI does instead of dropping the alpha channel. `min_side` works like in [`decode`].
+/// Like [`decode`], but flattens transparency onto `background` instead of dropping it.
 pub fn decode_flattened(
   data: &[u8],
   extension: &str,
@@ -83,7 +82,6 @@ fn decode_generic(data: &[u8], format: ImageFormat, max_pixels: Option<u64>) -> 
   Ok(image)
 }
 
-/// Composites RGBA pixels over an opaque gray background.
 fn flatten(rgba: &image::RgbaImage, background: u8) -> RgbImage {
   let background = u32::from(background);
   let pixels = rgba
@@ -99,7 +97,7 @@ fn flatten(rgba: &image::RgbaImage, background: u8) -> RgbImage {
   RgbImage { width: rgba.width(), height: rgba.height(), pixels }
 }
 
-/// Converts to 8-bit RGB, scaling 16-bit samples down and dropping any alpha channel.
+/// Scales 16-bit samples down and drops any alpha channel.
 fn to_rgb(image: DynamicImage) -> RgbImage {
   let rgb = image.into_rgb8();
   RgbImage { width: rgb.width(), height: rgb.height(), pixels: rgb.into_raw() }

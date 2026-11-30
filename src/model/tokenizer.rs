@@ -1,5 +1,3 @@
-//! The CLIP byte-level BPE tokenizer.
-//!
 //! Ported from OpenAI CLIP (MIT, Copyright (c) 2021 OpenAI), via OpenCLIP. See
 //! compliance/model_repository/OPENAI-CLIP-MIT.txt in the source repository.
 
@@ -25,7 +23,6 @@ pub struct Tokenizer {
 }
 
 impl Tokenizer {
-  /// Loads the merges from a gzipped `bpe_simple_vocab_16e6.txt.gz` file.
   pub fn from_file(path: &Path) -> Result<Self> {
     let file = std::fs::File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
     let mut merges = String::new();
@@ -132,8 +129,8 @@ impl Tokenizer {
   }
 }
 
-/// Maps every byte to a printable character. Returns the bytes in table order (printable bytes
-/// first, as in CLIP's `bytes_to_unicode`) and the mapping indexed by byte value.
+/// Returns the bytes in CLIP's `bytes_to_unicode` table order (printable first) and the byte-indexed mapping of
+/// every byte to a printable character.
 fn bytes_to_unicode() -> (Vec<u8>, [char; 256]) {
   let mut printable: Vec<u32> = (u32::from(b'!')..=u32::from(b'~')).chain(0xA1..=0xAC).chain(0xAE..=0xFF).collect();
   let mut code_points = printable.clone();
@@ -152,9 +149,9 @@ fn bytes_to_unicode() -> (Vec<u8>, [char; 256]) {
   (printable.into_iter().map(|byte| byte as u8).collect(), table)
 }
 
-/// Like CLIP's `basic_clean`, except that of `ftfy.fix_text` only the NFC normalization and straightened quotes
-/// are kept: its other fixes (mojibake, ligatures, ...) only matter for unusual queries, and queries are never
-/// stored. Curly quotes are common, since many editors type them, and `’s` would miss CLIP's `'s` token.
+/// CLIP's `basic_clean`, but of `ftfy.fix_text` only NFC normalization and quote straightening are kept: its other
+/// fixes (mojibake, ligatures, ...) only matter for unusual queries, and queries are never stored. Curly quotes are
+/// common, since many editors type them, and `’s` would miss CLIP's `'s` token.
 fn basic_clean(text: &str) -> String {
   let text: String = text
     .nfc()

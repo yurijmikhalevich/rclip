@@ -1,5 +1,3 @@
-//! HEIF decoding through the Windows Imaging Component (WIC).
-
 use windows::Win32::Graphics::Imaging::{
   CLSID_WICImagingFactory, GUID_ContainerFormatHeif, GUID_WICPixelFormat32bppRGBA, IWICBitmapSource,
   IWICImagingFactory, IWICPalette, WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
@@ -14,8 +12,7 @@ use crate::imaging::{ImageError, RgbImage, check_pixel_limit};
 
 const RPC_E_CHANGED_MODE: HRESULT = HRESULT(0x80010106_u32 as i32);
 
-/// Decodes an HEIF image. `min_side` lets WIC downscale while decoding, as long as the shortest side
-/// stays at least that long.
+/// `min_side` lets WIC downscale while decoding, as long as the shortest side stays at least that long.
 pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Result<RgbImage, ImageError> {
   // SAFETY: COM is initialized for this thread and uninitialized only if this call initialized it.
   let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -94,7 +91,6 @@ fn decode_with_com(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) 
     }
     let mut rgba = vec![0u8; width as usize * height as usize * 4];
     converter.CopyPixels(std::ptr::null(), width * 4, &mut rgba).map_err(wic("decode the HEIF pixels"))?;
-    // Like Pillow, drop the alpha channel without compositing.
     let pixels = rgba.as_chunks::<4>().0.iter().flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect();
     Ok(RgbImage { width, height, pixels })
   }

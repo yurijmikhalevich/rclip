@@ -1,5 +1,3 @@
-//! JPEG 2000 decoding with hayro-jpeg2000, a memory-safe decoder written in Rust.
-
 use hayro_jpeg2000::{DecodeSettings, DecoderContext, Image};
 
 use super::{ImageError, RgbImage, check_pixel_limit};
@@ -26,7 +24,7 @@ pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Re
   let mut context = DecoderContext::default();
   let decoded = image.decode(&mut context).map_err(ImageError::decode)?;
   let channels = decoded.components().len();
-  // Gray becomes RGB, and the channels after the first three, such as alpha, are dropped.
+  // Gray becomes RGB; channels past the third, such as alpha, are dropped.
   let pixels: Vec<u8> = decoded
     .data_u8()
     .chunks_exact(channels)

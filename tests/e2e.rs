@@ -1,10 +1,5 @@
-//! End-to-end tests that run the rclip binary against the fixtures in `tests/e2e` and compare its
-//! output with the snapshots. The Python version produced them, except for a few whose scores moved by a few
-//! thousandths when rclip switched from Pillow's resizing to `fast_image_resize`.
-//!
-//! The first run downloads the model into a data directory under Cargo's target directory (or
-//! `RCLIP_TEST_DATADIR`). The tests share that directory and run one at a time, each starting from
-//! an empty index, like the Python test suite.
+//! The tests share one data directory, so the model is downloaded only once, and run one at a time, each starting
+//! from an empty index.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -53,8 +48,6 @@ impl Run {
       .expect("rclip runs")
   }
 
-  /// Runs rclip and returns its stdout with the image directory replaced by a placeholder, followed by its stderr
-  /// if it failed.
   fn output(&self, cwd: &Path, args: &[&str]) -> (bool, String) {
     let output = self.rclip(cwd, args);
     let stdout = String::from_utf8(output.stdout).unwrap();
@@ -87,8 +80,7 @@ fn parse(output: &str) -> Vec<Line> {
     .collect()
 }
 
-/// Whether output matches the expected output, allowing small score differences and reordering of
-/// results whose scores are within the tolerance of each other.
+/// Allows score differences and reordering within [`SCORE_TOLERANCE`].
 fn matches(actual: &str, expected: &str) -> bool {
   let (actual, expected) = (parse(actual), parse(expected));
   let same_lines = actual.len() == expected.len()
@@ -434,7 +426,6 @@ fn prints_the_version() {
   assert_eq!(String::from_utf8(output.stdout).unwrap(), format!("rclip {}\n", env!("CARGO_PKG_VERSION")));
 }
 
-/// Runs the interactive UI in a pseudo-terminal, lets it start, and quits it with Ctrl+C.
 #[cfg(unix)]
 #[test]
 fn interactive_starts_and_exits_cleanly() {

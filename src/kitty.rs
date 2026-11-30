@@ -1,9 +1,6 @@
-//! The Kitty graphics protocol: transmitting images, and placing them with Unicode placeholders.
-//!
-//! In the interactive UI, an image is transmitted once and given a virtual placement of `columns`x`rows` cells.
-//! It is then displayed by drawing placeholder characters whose foreground color encodes the image id and whose
-//! diacritics encode the row and column, so images move and clip with the rest of the terminal UI like ordinary
-//! text.
+//! In the interactive UI, an image is transmitted once with a virtual placement of `columns`x`rows` cells, then
+//! displayed by drawing Unicode placeholder characters whose foreground color encodes the image id and whose
+//! diacritics encode the row and column, so images move and clip with the rest of the UI like ordinary text.
 
 use std::fmt::Write as _;
 

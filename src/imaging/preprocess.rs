@@ -5,13 +5,12 @@ use super::RgbImage;
 use super::resample::{Filter, resize_cropped};
 
 pub const IMAGE_SIZE: u32 = 256;
-/// Length of one preprocessed image tensor (3x256x256).
 pub const TENSOR_LEN: usize = 3 * (IMAGE_SIZE * IMAGE_SIZE) as usize;
 
 const MEAN: [f32; 3] = [0.481_454_66, 0.457_827_5, 0.408_210_73];
 const STD: [f32; 3] = [0.268_629_54, 0.261_302_6, 0.275_777_1];
 
-/// Preprocesses an image into a normalized `[3, 256, 256]` tensor, appending it to `output`.
+/// Appends the image's normalized `[3, 256, 256]` tensor to `output`.
 pub fn preprocess_into(image: &RgbImage, output: &mut Vec<f32>) {
   let (width, height) = (image.width as f64, image.height as f64);
   let size = f64::from(IMAGE_SIZE);

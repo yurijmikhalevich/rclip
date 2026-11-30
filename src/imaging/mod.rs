@@ -1,5 +1,3 @@
-//! Image decoding into upright 8-bit RGB pixels.
-
 mod decode;
 mod heif;
 mod jp2;
@@ -24,8 +22,8 @@ pub const IMAGE_EXT: &[&str] =
 pub const IMAGE_RAW_EXT: &[&str] =
   &["3fr", "arw", "cr2", "cr3", "dng", "erf", "iiq", "mos", "mrw", "nef", "nrw", "orf", "pef", "raf", "rw2", "srw"];
 
-/// Pillow's historic decompression-bomb limit; the automatic cap never goes below it so that
-/// ordinary large photos (high-MP panoramas, scans) always index.
+/// Pillow's decompression-bomb limit, the floor of the automatic cap so that ordinary large photos (high-MP
+/// panoramas, scans) always index.
 pub const MIN_MAX_IMAGE_PIXELS: u64 = 89_478_485;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,7 +46,6 @@ impl RgbImage {
     Ok(png)
   }
 
-  /// The image as it should be displayed, given its EXIF orientation.
   pub fn oriented(self, orientation: Orientation) -> RgbImage {
     let pixels = image::RgbImage::from_raw(self.width, self.height, self.pixels).expect("the pixels fill the image");
     let mut image = DynamicImage::ImageRgb8(pixels);
@@ -76,8 +73,8 @@ impl ImageError {
   }
 }
 
-/// Runs `work` on one image and turns a panic in it, a bug in a decoder or in our code, into an
-/// error message, so that one bad file cannot stop the other images from loading.
+/// Turns a panic in `work`, a bug in a decoder or in our code, into an error message, so that one bad file cannot
+/// stop the other images from loading.
 pub fn catch_panic<T>(work: impl FnOnce() -> T) -> Result<T, String> {
   std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|panic| {
     let message = panic.downcast_ref::<&str>().copied().or_else(|| panic.downcast_ref::<String>().map(String::as_str));
@@ -85,7 +82,6 @@ pub fn catch_panic<T>(work: impl FnOnce() -> T) -> Result<T, String> {
   })
 }
 
-/// Fails with [`ImageError::TooLarge`] when an image of `width`x`height` exceeds `max_pixels`.
 pub fn check_pixel_limit(width: u32, height: u32, max_pixels: Option<u64>) -> Result<(), ImageError> {
   let pixels = u64::from(width) * u64::from(height);
   match max_pixels {
@@ -99,30 +95,26 @@ pub fn file_extension(path: &str) -> String {
   Path::new(path).extension().and_then(|ext| ext.to_str()).map(str::to_ascii_lowercase).unwrap_or_default()
 }
 
-/// Reads and decodes an image file like [`decode`].
 pub fn read_image(path: &str, max_pixels: Option<u64>, min_side: Option<u32>) -> Result<RgbImage, ImageError> {
   let path = path.strip_prefix("file://").unwrap_or(path);
   let data = std::fs::read(path)?;
   decode(&data, &file_extension(path), max_pixels, min_side)
 }
 
-/// The interactive UI's background, shown behind transparent pixels.
+/// The interactive UI's background color.
 const DISPLAY_BACKGROUND: u8 = 0x12;
 
-/// Reads an image for display, with transparency flattened onto the UI background. `min_side` lets the decoders
-/// downscale while decoding, as long as the shortest side stays at least that long.
+/// `min_side` lets the decoders downscale while decoding, as long as the shortest side stays at least that long.
 pub fn read_display_image(path: &str, min_side: Option<u32>) -> Result<RgbImage, ImageError> {
   decode::decode_flattened(&std::fs::read(path)?, &file_extension(path), DISPLAY_BACKGROUND, min_side)
 }
 
-/// The EXIF orientation of a JPEG.
 fn orientation(jpeg: &[u8]) -> Orientation {
   let decoder = ImageReader::with_format(Cursor::new(jpeg), image::ImageFormat::Jpeg).into_decoder();
   decoder.and_then(|mut decoder| decoder.orientation()).unwrap_or(Orientation::NoTransforms)
 }
 
-/// Picks the pixel cap from the machine's RAM so that only images we can reasonably decode are
-/// attempted, never going below [`MIN_MAX_IMAGE_PIXELS`].
+/// Sizes the pixel cap to the machine's RAM, so that only images we can reasonably decode are attempted.
 pub fn default_max_image_pixels(workers: usize) -> u64 {
   // A decoded pixel costs ~3 bytes, but decoding and preprocessing keep extra copies around.
   const DECODED_BYTES_PER_PIXEL: u64 = 4;
@@ -192,7 +184,6 @@ mod tests {
     assert_eq!(values(&image.oriented(Orientation::from_exif(8).unwrap())), [2, 5, 1, 4, 0, 3]);
   }
 
-  /// Writes a 4x2 image with an EXIF block whose orientation is 6.
   fn write_with_exif(mut encoder: impl image::ImageEncoder) {
     // A big-endian TIFF block with one entry: orientation 6, a SHORT stored inline.
     let exif = b"MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";

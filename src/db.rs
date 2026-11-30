@@ -1,8 +1,7 @@
-//! The SQLite index, schema-compatible with the Python version of rclip.
+//! The SQLite index, kept schema-compatible with indexes created by the Python version of rclip.
 //!
-//! Writes follow Python's `sqlite3` transaction semantics: the first write after a commit opens a
-//! transaction, and nothing becomes durable until [`Db::commit`]. Callers rely on this to batch
-//! thousands of updates into one transaction while indexing.
+//! The first write after a commit opens a transaction, and nothing becomes durable until [`Db::commit`],
+//! so indexing can batch thousands of updates into one transaction.
 
 use std::io::IsTerminal;
 use std::path::Path;
@@ -195,7 +194,6 @@ impl Db {
     Ok(self.connection.query_row("SELECT 1 FROM images LIMIT 1", [], |_| Ok(())).optional()?.is_some())
   }
 
-  /// Executes a write statement, opening a transaction first if none is active.
   fn write(&self, sql: &str, params: impl rusqlite::Params) -> Result<()> {
     if self.connection.is_autocommit() {
       self.connection.execute_batch("BEGIN")?;
@@ -245,7 +243,6 @@ impl Db {
     )
   }
 
-  /// Returns the vector of an existing image with the same content fingerprint, if any.
   pub fn vector_by_hash(&self, hash: &str, size: i64) -> Result<Option<Vec<u8>>> {
     let mut statement =
       self.connection.prepare_cached("SELECT vector FROM images WHERE hash = ? AND size = ? AND deleted IS NULL")?;
@@ -313,7 +310,6 @@ impl Db {
     })
   }
 
-  /// Returns the path of every indexed image under `path`.
   pub fn filepaths(&self, path: &str) -> Result<Vec<String>> {
     let (start, end) = dirpath_range(path);
     let mut statement = self
@@ -324,7 +320,7 @@ impl Db {
   }
 
   /// Calls `visit` for every indexed image under `path`, most recently modified first, starting
-  /// after `after`. Stops when `visit` returns `false`.
+  /// after `after`, until `visit` returns `false`.
   pub fn for_each_filepath(
     &self,
     path: &str,
@@ -355,10 +351,8 @@ impl Db {
   }
 }
 
-/// Returns the `[start, end)` filepath range covering every file under `path`.
-///
-/// A range lets SQLite use the filepath index, while a LIKE prefix has to be evaluated against
-/// every row.
+/// Returns the `[start, end)` filepath range covering every file under `path`. A range lets SQLite use the
+/// filepath index, while a LIKE prefix is evaluated against every row.
 pub fn dirpath_range(path: &str) -> (String, String) {
   let mut start = path.to_string();
   // Normalize the directory prefix first so drive roots like "Y:\" don't become "Y:\\".

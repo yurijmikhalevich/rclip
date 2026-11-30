@@ -1,5 +1,3 @@
-//! Inline image previews with the Kitty graphics protocol.
-
 use std::io::Write;
 
 use anyhow::Result;
@@ -7,7 +5,7 @@ use anyhow::Result;
 use crate::imaging;
 use crate::imaging::resample::{Filter, resize};
 
-/// Prints `filepath` scaled down to at most `height` pixels, followed by a newline.
+/// Prints `filepath` scaled down to at most `height` pixels.
 pub fn preview(output: &mut impl Write, filepath: &str, height: u32) -> Result<()> {
   // Previews are shown one at a time for images the user asked to see, so the indexing pixel cap
   // does not apply.

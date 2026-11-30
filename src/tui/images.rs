@@ -1,9 +1,6 @@
-//! Loads images in the background and keeps them transmitted to the terminal.
-//!
-//! Decoding, scaling, and PNG encoding happen on loader threads. The UI thread only writes the
-//! finished transmissions to the terminal between frames, so it never stalls on image work.
-//! Transmitted images stay in the terminal until a byte budget forces the least recently used
-//! ones out, so scrolling back or reopening an image needs no new transmission.
+//! Decoding, scaling, and PNG encoding run on loader threads so the UI thread never stalls on image work; it only
+//! writes finished transmissions to the terminal between frames. Transmitted images stay in the terminal until a byte
+//! budget evicts the least recently used, so scrolling back or reopening an image needs no new transmission.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Write;
@@ -39,7 +36,6 @@ impl Variant {
   }
 }
 
-/// How an image is laid out in its box of cells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Fit {
   /// At its natural size, scaled down to fit if needed, and centered on whole cells.
@@ -59,7 +55,6 @@ pub struct ImageKey {
   pub cell_pixels: (u16, u16),
 }
 
-/// A transmission prepared by a loader thread.
 pub struct Prepared {
   png: Vec<u8>,
   /// The cells the image covers and their offset inside its box.
@@ -108,8 +103,8 @@ struct LoaderState {
 }
 
 impl Images {
-  /// `notify` is called on a loader thread when an image is ready; the result must be handed back
-  /// through [`Images::loaded`] on the UI thread.
+  /// Loader threads send `wrap(key, result)` to `events` when an image is ready; hand the result back through
+  /// [`Images::loaded`] on the UI thread.
   pub fn new<E: Send + 'static>(events: Sender<E>, wrap: fn(ImageKey, Result<Prepared, String>) -> E) -> Self {
     let notify: Notify = Box::new(move |key, result| {
       events.send(wrap(key, result)).ok();
@@ -140,8 +135,7 @@ impl Images {
     self.in_use.clear();
   }
 
-  /// Returns the state of an image, starting to load it if needed. Images requested while drawing
-  /// a frame stay loaded and transmitted.
+  /// Starts loading the image if needed. Images requested while drawing a frame stay loaded and transmitted.
   pub fn get(&mut self, key: &ImageKey) -> ImageState<'_> {
     self.in_use.insert(key.clone());
     let frame = self.frame;
@@ -289,8 +283,7 @@ fn run_loader(loader: &LoaderShared) {
   }
 }
 
-/// An upright, flattened image no larger than the variant's size, like the Python version's
-/// `prepare_image`.
+/// An upright, flattened image no larger than the variant's size.
 pub fn prepare(path: &str, variant: Variant) -> Result<RgbImage, String> {
   let (max_width, max_height) = variant.max_size();
   // Twice the shown size leaves the resampling below enough pixels to keep the image sharp. An image whose

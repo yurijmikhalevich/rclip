@@ -1,12 +1,7 @@
-//! Where rclip keeps its index and model files.
-
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 
-/// The data directory: `RCLIP_DATADIR` if set, otherwise the platform's application data
-/// directory (`~/.local/share/rclip`, `~/Library/Application Support/rclip`, or
-/// `%USERPROFILE%/AppData/Roaming/rclip`). Created on first use.
 pub fn datadir() -> Result<PathBuf> {
   let datadir = match std::env::var_os("RCLIP_DATADIR").filter(|value| !value.is_empty()) {
     Some(datadir) => PathBuf::from(datadir),

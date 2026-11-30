@@ -1,5 +1,3 @@
-//! Copies images to the clipboard and downloads them through Kitty's `kitten` helper.
-
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -88,7 +86,6 @@ fn require_kitty() -> Result<PathBuf, String> {
   Ok(executable)
 }
 
-/// Copies an image to the clipboard, converting uncommon formats to PNG.
 pub fn copy_image_to_clipboard(filepath: &str) -> Result<(), String> {
   let executable = require_kitty()?;
   if CLIPBOARD_NATIVE_EXTENSIONS.contains(&imaging::file_extension(filepath).as_str()) {
@@ -108,7 +105,7 @@ pub fn copy_image_to_clipboard(filepath: &str) -> Result<(), String> {
     })
 }
 
-/// Like the Python version, empty SSH variables count as a local session.
+/// Empty SSH variables count as a local session.
 pub fn is_remote_session() -> bool {
   ["SSH_CONNECTION", "SSH_TTY"].into_iter().any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
 }

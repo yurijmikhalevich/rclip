@@ -12,7 +12,7 @@ fn main() {
   }
 }
 
-/// Builds LibRaw from its git submodule with lossy (JPEG) and deflate DNG support, like rawpy's build.
+/// Builds LibRaw with lossy (JPEG) and deflate DNG support.
 fn build_libraw() {
   let root = Path::new("vendor/libraw");
   let mut build = cc::Build::new();

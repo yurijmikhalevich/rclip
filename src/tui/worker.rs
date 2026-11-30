@@ -1,5 +1,3 @@
-//! Runs searches and browse queries off the UI thread.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -10,14 +8,12 @@ use crate::model::{Model, is_text_query};
 use crate::search::{Query, Search, SearchError};
 use crate::walk::PathFilter;
 
-/// Images listed per page when browsing.
 pub const BROWSE_PAGE_SIZE: usize = 25;
 /// More than anyone scrolls through, while keeping search as fast and memory-flat as the CLI's on large libraries.
 const MAX_SEARCH_RESULTS: usize = 1000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
-  /// Rank the images against a text query.
   Search(String),
   /// List images, most recently modified first, after the cursor.
   Browse(Option<ImageCursor>),

@@ -46,7 +46,6 @@ pub fn loading_workers() -> usize {
   std::thread::available_parallelism().map_or(1, usize::from).clamp(1, MAX_LOADING_WORKERS)
 }
 
-/// A file that needs (re)indexing, with its decoded and preprocessed pixels.
 struct LoadedImage {
   entry: FileEntry,
   hash: String,
@@ -90,8 +89,7 @@ struct Indexer<'a> {
   progress: &'a ProgressBar,
   /// Paths whose index entries are confirmed up to date in this run.
   seen: HashSet<String>,
-  /// Directories that could not be listed and entries that could not be inspected; their images are left as
-  /// they are.
+  /// Directories that could not be listed and entries that could not be inspected; their images keep their state.
   unreadable_dirs: Vec<String>,
   scanned: u64,
 }
@@ -166,9 +164,9 @@ impl Indexer<'_> {
     let mut encoder = Some(encoder);
     let mut inference: Option<Inference> = None;
     let batch_size = self.options.batch_size;
-    // Decoded images waiting for the model count against the look-ahead too, so memory stays
-    // bounded when the model is slower than decoding.
-    // Saturating, so that a huge batch size cannot wrap around and stall the walk before a batch fills.
+    // Decoded images waiting for the model count against the look-ahead too, so memory stays bounded when the
+    // model is slower than decoding. Saturating, so a huge batch size can't wrap around and stall the walk
+    // before a batch fills.
     let max_pending = LOOKAHEAD_BATCHES.saturating_mul(batch_size).max(self.options.workers * 2);
     let mut in_flight = 0usize;
     let mut walking = true;
@@ -222,7 +220,6 @@ impl Indexer<'_> {
     }
   }
 
-  /// Handles one file found by the walker: unchanged files are confirmed, the rest are queued.
   fn scan(&mut self, entry: FileEntry, jobs: &Sender<FileEntry>, in_flight: &mut usize) -> Result<()> {
     self.progress.inc(1);
     if self.options.raw_support
@@ -308,8 +305,8 @@ impl Indexer<'_> {
     self.progress.suspend(|| eprintln!("{message}"));
   }
 
-  /// Marks the `indexed` images under `directory` that were not found during this run as deleted.
-  /// Excluded paths and unreadable directories and entries were not inspected, so their state is kept.
+  /// Marks the `indexed` images under `directory` not found in this run as deleted. Excluded paths and
+  /// unreadable directories and entries were not inspected, so their state is kept.
   fn mark_missing_images_as_deleted(&self, indexed: Vec<String>, filter: &PathFilter, directory: &str) -> Result<()> {
     // Paths compare by their components, so trailing separators don't matter.
     let unreadable: HashSet<&Path> = self.unreadable_dirs.iter().map(Path::new).collect();
@@ -387,8 +384,7 @@ pub fn file_hash(data: &[u8]) -> String {
   hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Whether a processed image (e.g. a JPEG) with the same name sits next to a RAW file. Like the
-/// Python version, this checks the lowercase and uppercase extensions but not mixed-case ones.
+/// Whether a processed image (e.g. a JPEG) with the same name sits next to a RAW file.
 fn has_processed_sibling(raw_path: &str) -> bool {
   let stem = match raw_path.rsplit_once('.') {
     Some((stem, _)) => stem,

@@ -2,7 +2,6 @@
 
 use std::io::IsTerminal;
 
-/// What the support checks need to know about the environment.
 pub struct Environment<'a> {
   pub var: &'a dyn Fn(&str) -> Option<String>,
   pub is_windows: bool,

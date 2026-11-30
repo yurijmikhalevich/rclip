@@ -1,5 +1,3 @@
-//! rclip: AI-powered semantic photo search for the command line.
-
 mod cli;
 mod db;
 mod imaging;
@@ -108,7 +106,7 @@ fn current_directory() -> Result<String> {
   directory.into_os_string().into_string().map_err(|path| anyhow::anyhow!("{} is not valid UTF-8", path.display()))
 }
 
-/// Prints the results, failing when a preview cannot be shown after showing the remaining ones.
+/// A failed preview doesn't stop the remaining results; it only makes the exit code a failure.
 fn print_results(results: &[SearchResult], options: &Options) -> Result<ExitCode> {
   let stdout = std::io::stdout();
   let mut output = std::io::BufWriter::new(stdout.lock());

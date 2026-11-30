@@ -1,5 +1,3 @@
-//! ONNX Runtime sessions for the text encoder and the visual encoder.
-
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 

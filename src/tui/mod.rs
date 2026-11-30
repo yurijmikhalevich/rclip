@@ -1,6 +1,3 @@
-//! The interactive terminal UI: a searchable image grid and a detail view, drawn with ratatui and
-//! the Kitty graphics protocol.
-
 mod app;
 mod images;
 mod transfer;
@@ -202,7 +199,7 @@ impl Session<'_> {
     }
   }
 
-  /// Carries out effects; returns `true` when the app should quit.
+  /// Returns `true` when the app should quit.
   fn apply(&mut self, effects: Vec<Effect>) -> Result<bool> {
     for effect in effects {
       match effect {
@@ -261,7 +258,7 @@ impl Session<'_> {
   }
 }
 
-/// The terminal's cell size in pixels, falling back to a common size when it is not reported.
+/// Falls back to a common cell size when the terminal doesn't report one.
 fn cell_pixels() -> (u16, u16) {
   match terminal::window_size() {
     Ok(size) if size.width > 0 && size.height > 0 && size.columns > 0 && size.rows > 0 => {

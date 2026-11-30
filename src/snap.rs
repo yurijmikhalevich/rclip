@@ -52,7 +52,6 @@ pub fn check_permissions(directory: &str, is_current_directory: bool) {
   }
 }
 
-/// Exits with an explanation for a directory that the snap could not read while indexing.
 pub fn exit_with_permission_error(directory: &str, is_current_directory: bool) -> ! {
   let symlink = Path::new(directory).is_symlink().then_some(directory);
   let realpath = symlink.map_or(directory.to_string(), link_target);
@@ -60,8 +59,8 @@ pub fn exit_with_permission_error(directory: &str, is_current_directory: bool) -
   std::process::exit(1);
 }
 
-/// Resolves a symlink like Python's non-strict `realpath`: when the target can't be resolved fully, the link's
-/// target is used with its `..` components applied lexically.
+/// Resolves a symlink; when the target can't be resolved fully, falls back to the link's target with its `..`
+/// components applied lexically.
 fn link_target(link: &str) -> String {
   let path = Path::new(link);
   std::fs::canonicalize(path)

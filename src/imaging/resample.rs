@@ -1,18 +1,14 @@
-//! Image resizing with the convolution filters Pillow uses, through `fast_image_resize`.
-
 use fast_image_resize as fr;
 
 use super::RgbImage;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filter {
-  /// Pillow's `BICUBIC` (Catmull-Rom), which the model's preprocessing was trained with.
+  /// Catmull-Rom, the bicubic filter the model was trained with.
   Bicubic,
-  /// Pillow's `LANCZOS` (Lanczos-3).
   Lanczos,
 }
 
-/// Resizes `image` to `width`x`height`.
 pub fn resize(image: &RgbImage, width: u32, height: u32, filter: Filter) -> RgbImage {
   resize_cropped(image, width, height, (0, 0, width, height), filter)
 }

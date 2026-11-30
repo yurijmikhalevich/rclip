@@ -1,5 +1,3 @@
-//! The CLIP model: text and image encoders plus query parsing.
-
 #[cfg(target_os = "macos")]
 pub mod coreml;
 pub mod download;
@@ -18,8 +16,6 @@ use tokenizer::Tokenizer;
 
 pub const VECTOR_SIZE: usize = 512;
 
-/// A query embedding. Like the Python version (where NumPy promotes the float32 embeddings when
-/// multiplying them by float64 multipliers), queries are combined and scored in double precision.
 pub type FeatureVector = Vec<f64>;
 
 pub struct Model {
@@ -29,7 +25,6 @@ pub struct Model {
   tokenizer: OnceLock<Tokenizer>,
 }
 
-/// The visual encoder used for indexing: Core ML on macOS, ONNX Runtime elsewhere.
 pub enum IndexEncoder {
   #[cfg(target_os = "macos")]
   CoreMl(coreml::CoreMlModel),
@@ -37,7 +32,7 @@ pub enum IndexEncoder {
 }
 
 impl IndexEncoder {
-  /// Computes normalized embeddings for preprocessed images stored back to back in `batch`.
+  /// Embeds and normalizes the preprocessed images stored back to back in `batch`.
   pub fn encode(&self, batch: &[f32]) -> Result<Vec<f32>> {
     let count = batch.len() / preprocess::TENSOR_LEN;
     let mut features = match self {
@@ -89,8 +84,7 @@ impl Model {
     Ok(self.tokenizer.get().expect("the tokenizer was just loaded"))
   }
 
-  /// Loads the encoder used for indexing. It is owned by the caller so that its resources are
-  /// released as soon as indexing finishes.
+  /// The encoder is owned by the caller, so its resources are released as soon as indexing finishes.
   pub fn index_encoder(&self) -> Result<IndexEncoder> {
     #[cfg(target_os = "macos")]
     if download::use_coreml_for_visual_index() {
@@ -114,8 +108,6 @@ impl Model {
     Ok(features)
   }
 
-  /// Combines text, local image, and image URL queries into one feature vector, weighting each
-  /// by its optional `<multiplier>:` prefix.
   pub fn query_features(&self, queries: &[String]) -> Result<FeatureVector, QueryError> {
     let mut phrases = Vec::new();
     let mut files = Vec::new();

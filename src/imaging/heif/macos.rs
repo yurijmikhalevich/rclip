@@ -1,5 +1,3 @@
-//! HEIF decoding through macOS Image I/O and Core Graphics.
-
 use std::ffi::c_void;
 
 use objc2_core_foundation::{
@@ -17,8 +15,7 @@ use image::metadata::Orientation;
 
 use crate::imaging::{ImageError, RgbImage, check_pixel_limit};
 
-/// Decodes an HEIF image. `min_side` lets Image I/O downscale while decoding, as long as the shortest
-/// side stays at least that long.
+/// `min_side` lets Image I/O downscale while decoding, as long as the shortest side stays at least that long.
 pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Result<RgbImage, ImageError> {
   let data = CFData::from_bytes(data);
   // SAFETY: no options dictionary is passed.
@@ -39,8 +36,7 @@ pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Re
   Ok(RgbImage { width: width as u32, height: height as u32, pixels }.oriented(orientation(&source)))
 }
 
-/// Asks Image I/O for the smallest frame whose shortest side still covers `min_side`. Returns `None`
-/// when Image I/O cannot produce one, so the caller falls back to the full frame.
+/// The smallest frame whose shortest side still covers `min_side`, or `None` when Image I/O cannot make one.
 fn thumbnail(source: &CGImageSource, width: usize, height: usize, min_side: usize) -> Option<CFRetained<CGImage>> {
   let max_pixel_size = CFNumber::new_i64((min_side * width.max(height) / width.min(height) + 1) as i64);
   // SAFETY: the keys are constant CFStrings provided by Image I/O.
@@ -51,8 +47,7 @@ fn thumbnail(source: &CGImageSource, width: usize, height: usize, min_side: usiz
   unsafe { source.thumbnail_at_index(0, Some(options.as_opaque())) }
 }
 
-/// Draws the image into an 8-bit RGBX bitmap. The bitmap uses the image's own RGB color space so
-/// that, like the Python version (which re-encodes the image as PNG), no color conversion happens.
+/// The bitmap uses the image's own RGB color space, so drawing into it converts no colors.
 fn render_rgb(image: &CGImage, width: usize, height: usize) -> Result<Vec<u8>, ImageError> {
   let image_space = CGImage::color_space(Some(image));
   let space = match image_space {

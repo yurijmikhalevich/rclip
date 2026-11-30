@@ -1,5 +1,3 @@
-//! Downloads the model files from Hugging Face into the rclip data directory.
-
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -17,7 +15,6 @@ const TOKENIZER_VOCAB: &str = "tokenizer/bpe_simple_vocab_16e6.txt.gz";
 const LEGAL_FILES: &[&str] = &["LICENSE", "OPENAI-CLIP-MIT.txt", "README.md", "THIRD_PARTY_NOTICES.md"];
 pub const USE_ONNX_ON_MACOS_ENV_VAR: &str = "RCLIP_USE_ONNX_ON_MACOS";
 
-/// Locations of the model files inside the data directory.
 #[derive(Clone, Debug)]
 pub struct ModelFiles {
   datadir: PathBuf,
@@ -44,13 +41,11 @@ impl ModelFiles {
     self.datadir.join(TOKENIZER_VOCAB)
   }
 
-  /// Downloads whatever model files are missing, showing a single progress bar for all of them.
   pub fn ensure_downloaded(&self) -> Result<()> {
     if self.missing().is_some() {
       let hub = Hub::new()?;
-      // rclip processes sharing a data directory or download cache take turns, so that each one
-      // downloads only what is still missing and never sees another one's partial files. Locking
-      // the data directory before the cache keeps them from deadlocking.
+      // rclip processes sharing a data directory or download cache take turns, so each downloads only what is still
+      // missing and never sees another's partial files. Locking the data directory first prevents deadlocks.
       let _datadir_lock = lock(&self.datadir.join("download.lock"))?;
       let _cache_lock = hub.cache_dir.as_ref().map(|cache_dir| lock(&cache_dir.join("cache.lock"))).transpose()?;
       if let Some((missing, missing_package)) = self.missing() {

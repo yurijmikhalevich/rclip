@@ -1,5 +1,3 @@
-//! Draws the interactive UI: the search field, the results grid or detail view, and the footer.
-
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Rect};
@@ -97,8 +95,8 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) {
   let inner = block.inner(area);
   block.render(area, frame.buffer_mut());
   let width = usize::from(inner.width.saturating_sub(1)).max(1);
-  // Scroll horizontally to keep the cursor visible, measuring in terminal columns as wide characters take two.
-  // Characters are measured in grapheme clusters, as a sequence such as 👩‍💻 takes two columns.
+  // Scroll horizontally to keep the cursor visible, measuring grapheme clusters in terminal columns, as wide
+  // characters and sequences such as 👩‍💻 take two.
   let chars: Vec<char> = app.input.text.chars().collect();
   let before_cursor: String = chars[..app.input.cursor].iter().collect();
   let (mut start, mut column) = (app.input.cursor, 0);

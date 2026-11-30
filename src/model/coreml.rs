@@ -1,5 +1,4 @@
-//! The visual encoder compiled for Core ML, used for indexing on macOS where it runs on the GPU and
-//! Neural Engine.
+//! The visual encoder compiled for Core ML, so indexing on macOS runs on the GPU and Neural Engine.
 
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
@@ -28,8 +27,8 @@ pub struct CoreMlModel {
 unsafe impl Send for CoreMlModel {}
 
 impl CoreMlModel {
-  /// Loads the compiled model next to `package`, compiling the package first if needed. A compiled
-  /// model that fails to load (for example, one compiled by an older macOS) is recompiled once.
+  /// Compiles `package` first if needed. A compiled model that fails to load (e.g. one compiled by an older
+  /// macOS) is recompiled once.
   pub fn load(package: &Path) -> Result<Self> {
     let compiled = ensure_compiled(package)?;
     match Self::load_compiled(&compiled) {
@@ -52,7 +51,7 @@ impl CoreMlModel {
     }
   }
 
-  /// Computes embeddings for `count` preprocessed images stored back to back in `batch`.
+  /// Embeds the preprocessed images stored back to back in `batch`.
   pub fn predict(&self, batch: &[f32]) -> Result<Vec<f32>> {
     let count = batch.len() / TENSOR_LEN;
     let mut output = Vec::with_capacity(count * VECTOR_SIZE);
@@ -115,7 +114,6 @@ impl CoreMlModel {
   }
 }
 
-/// Copies a `[rows, 512]` multi-array of float32 or float16 values into a contiguous vector.
 unsafe fn read_matrix(array: &MLMultiArray) -> Result<Vec<f32>> {
   // SAFETY: the caller passes a valid multi-array; its data pointer stays valid while it lives.
   unsafe {
@@ -173,12 +171,10 @@ fn ns_error(context: &str, error: &NSError) -> anyhow::Error {
   anyhow!("{context}: {}", error.localizedDescription())
 }
 
-/// The compiled model sits next to the package, with a `.mlmodelc` extension.
 pub fn compiled_path(package: &Path) -> PathBuf {
   package.with_extension("mlmodelc")
 }
 
-/// Compiles `package` into a `.mlmodelc` directory next to it unless that exists already.
 pub fn ensure_compiled(package: &Path) -> Result<PathBuf> {
   let compiled = compiled_path(package);
   if compiled.is_dir() {

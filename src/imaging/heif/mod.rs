@@ -1,7 +1,5 @@
-//! Platform-native HEIF decoding.
-//!
-//! Only codecs supplied by the operating system are used: where none is available, HEIF images
-//! are not supported, exactly like in the Python version.
+//! Only the operating system's codecs are used, so that rclip never ships a patent-encumbered HEVC decoder;
+//! where the system has none, HEIF images are unsupported.
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -13,7 +11,7 @@ pub use macos::decode;
 #[cfg(windows)]
 pub use windows::decode;
 
-/// Whether `data` is a HEIF file: an ISO media file whose `ftyp` box lists a HEIF brand.
+/// An ISO media file whose `ftyp` box lists a HEIF brand.
 pub fn is_heif(data: &[u8]) -> bool {
   let Some(size) = data.first_chunk::<4>().map(|size| u32::from_be_bytes(*size)) else { return false };
   // The box holds the major brand, a minor version (a number, which never matches a brand), and then the

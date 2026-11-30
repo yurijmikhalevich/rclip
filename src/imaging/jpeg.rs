@@ -1,5 +1,3 @@
-//! JPEG decoding with libjpeg-turbo, the decoder Pillow uses, so pixels match the Python version.
-
 use std::ffi::CStr;
 
 use turbojpeg_sys as tj;
@@ -35,14 +33,13 @@ impl Decompressor {
     unsafe { tj::tj3Get(self.0, parameter as libc::c_int) }
   }
 
-  /// Whether a TurboJPEG call failed. Like Pillow, recoverable problems (libjpeg warnings such as extraneous
-  /// bytes or a truncated file) still produce an image; only fatal errors fail.
+  /// Warnings (recoverable problems such as extraneous bytes or a truncated file) are not failures, so such files
+  /// still produce an image.
   fn failed(&self, result: libc::c_int) -> bool {
     // SAFETY: the handle is valid.
     result != 0 && unsafe { tj::tj3GetErrorCode(self.0) } != tj::TJERR_TJERR_WARNING as libc::c_int
   }
 
-  /// Decompresses into `pixels`.
   fn decompress(&self, data: &[u8], pixels: &mut [u8], format: tj::TJPF) -> Result<(), ImageError> {
     // SAFETY: the caller sizes `pixels` for the whole image in `format`; a pitch of 0 means
     // tightly packed rows.
@@ -55,8 +52,8 @@ impl Decompressor {
   }
 }
 
-/// Decodes a JPEG. Like Pillow's `draft`, `min_side` picks the largest DCT reduction (down to 1/8) that keeps
-/// the shortest side at least that long, which skips most of the decoding work.
+/// `min_side` picks the largest DCT reduction (down to 1/8) that keeps the shortest side at least that long, which
+/// skips most of the decoding work.
 pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Result<RgbImage, ImageError> {
   let decompressor = Decompressor::new()?;
   // SAFETY: the handle is valid and `data` is a readable buffer of the given length.
@@ -103,8 +100,8 @@ pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Re
   }
 }
 
-/// Pillow's `cmyk2rgb` on inverted CMYK. Photoshop writes CMYK inverted and libjpeg passes it through
-/// as-is; Pillow assumes that convention for every CMYK JPEG, Adobe marker or not.
+/// Photoshop writes CMYK inverted and libjpeg passes it through as-is, so every CMYK JPEG, Adobe marker or not, is
+/// treated as inverted.
 fn cmyk_to_rgb(cmyk: &[u8]) -> Vec<u8> {
   let muldiv255 = |a: i32, b: i32| {
     let tmp = a * b + 128;
