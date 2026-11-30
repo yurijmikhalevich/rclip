@@ -56,9 +56,6 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Im
 [build-dependencies]
 cc = { version = "1", features = ["parallel"] }
 
-[dev-dependencies]
-libc = "0.2"
-
 [profile.release]
 lto = "thin"
 codegen-units = 1
