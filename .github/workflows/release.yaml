@@ -285,16 +285,16 @@ jobs:
 
   create_release:
     needs: [parse_tag, libraw-source, wheel-test, snap-test, windows-test]
-    # the windows job doesn't run for pre-releases, but we need to create a release for pre-releases too
-    if: ${{ github.event_name == 'push' && !cancelled() }}
+    # A job is skipped when a job it needs fails, so every package's test must have succeeded. Only the
+    # MSI is skipped on purpose, for pre-releases.
+    if: >-
+      github.event_name == 'push' && !cancelled() &&
+      needs.libraw-source.result == 'success' && needs.wheel-test.result == 'success' && needs.snap-test.result == 'success' &&
+      (needs.windows-test.result == 'success' || needs.parse_tag.outputs.is_stable_version == 'false')
     runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
-      # if any of the needs jobs fail, we don't want to create a release
-      # this is needed because the condition above allows skipped dependencies
-      - if: ${{ contains(needs.*.result, 'failure') }}
-        run: exit 1
       - uses: actions/download-artifact@v8
         with:
           path: artifacts/
