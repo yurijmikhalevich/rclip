@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       sign_windows:
-        description: Sign the Windows MSI
+        description: Sign the Windows binary and MSI
         type: boolean
         default: false
 
@@ -68,6 +68,16 @@ jobs:
       - uses: ./.github/actions/rust-build-setup
       # cargo-auditable records the crates compiled into the binary, which the SBOM is generated from
       - run: cargo auditable build --release --locked
+      # signing is paid for, so pre-releases and dry runs don't get it unless asked
+      - if: >-
+          runner.os == 'Windows' &&
+          ((github.event_name == 'push' && needs.parse_tag.outputs.is_stable_version == 'true') || inputs.sign_windows)
+        uses: ./.github/actions/sign-windows
+        with:
+          file: target/release/rclip.exe
+          username: ${{ secrets.ES_USERNAME }}
+          password: ${{ secrets.ES_PASSWORD }}
+          totp-secret: ${{ secrets.ES_TOTP_SECRET }}
       - run: release-utils/package.sh ${{ matrix.target }}
         shell: bash
       - uses: actions/upload-artifact@v7
@@ -222,47 +232,6 @@ jobs:
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_LOGIN }}
 
-  appimage-build:
-    needs: build
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v8
-        with:
-          name: rclip-x86_64-unknown-linux-gnu
-          path: dist/
-      - name: Install appimagetool
-        run: |
-          sudo apt-get install -y fuse
-          wget -O appimagetool-x86_64.AppImage https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
-          chmod +x appimagetool-x86_64.AppImage
-          sudo mv appimagetool-x86_64.AppImage /usr/local/bin/appimagetool
-      - run: release-utils/appimage/build_appimage.sh dist/rclip-*-x86_64-unknown-linux-gnu.tar.gz
-      - uses: actions/upload-artifact@v7
-        with:
-          name: appimage
-          path: rclip-*.AppImage
-          if-no-files-found: error
-
-  appimage-test:
-    needs: appimage-build
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          submodules: true
-      - run: sudo apt-get install -y fuse
-      - uses: actions/download-artifact@v8
-        with:
-          name: appimage
-      - name: Install AppImage
-        run: |
-          chmod +x rclip-*.AppImage
-          sudo mv rclip-*.AppImage /usr/local/bin/rclip
-      - uses: ./.github/actions/test-system-rclip
-        env:
-          HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
-
   windows-build:
     needs: [parse_tag, build]
     # signing an MSI is paid for, so pre-releases don't get one
@@ -276,37 +245,24 @@ jobs:
         with:
           name: rclip-x86_64-pc-windows-msvc
           path: dist/
-      - name: Lay out the files of the installer
-        shell: bash
-        run: |
-          mkdir dist/rclip
-          tar xzf dist/rclip-*.tar.gz --strip-components=1 -C dist/rclip
+      - run: Expand-Archive dist/rclip-x86_64-pc-windows-msvc.zip -DestinationPath dist
       - name: Install Advinst
         uses: caphyon/advinst-github-action@main
         with:
           advinst-version: '23.5'
           advinst-enable-automation: 'true'
-      - run: |
-          & ./release-utils/windows/build-msi.ps1 "${{ needs.parse_tag.outputs.version }}"
-          mv build-msi/rclip-SetupFiles/rclip.msi build-msi/rclip-SetupFiles/rclip-${{ needs.parse_tag.outputs.version }}.msi
-      - name: Stage unsigned MSI
-        if: github.event_name == 'workflow_dispatch' && !inputs.sign_windows
-        run: |
-          mkdir artifacts
-          mv build-msi/rclip-SetupFiles/rclip-${{ needs.parse_tag.outputs.version }}.msi artifacts/
-      - name: Sign MSI
-        if: github.event_name == 'push' || inputs.sign_windows
-        run: |
-          mkdir artifacts
-          Invoke-WebRequest -URI https://d1smxttentwwqu.cloudfront.net/wp-content/uploads/2023/11/CodeSignTool-v1.2.7-windows.zip -OutFile CodeSignTool.zip
-          if ( ( Get-FileHash -Algorithm SHA256 CodeSignTool.zip ).Hash -ne 'AC9CDBFF6D482DBC1107ABC8789570F57ECF85773332BBA466CB3E00CE0BB841' ) { throw 'hash does not match' }
-          Expand-Archive -Path CodeSignTool.zip -DestinationPath .
-          cd CodeSignTool-v1.2.7-windows
-          & ./CodeSignTool.bat sign -input_file_path="${env:GITHUB_WORKSPACE}/build-msi/rclip-SetupFiles/rclip-${{ needs.parse_tag.outputs.version }}.msi" -username=${{ secrets.ES_USERNAME }} -password="${{ secrets.ES_PASSWORD }}" -totp_secret="${{ secrets.ES_TOTP_SECRET }}" -output_dir_path="${env:GITHUB_WORKSPACE}/artifacts"
+      - run: '& ./release-utils/windows/build-msi.ps1 "${{ needs.parse_tag.outputs.version }}"'
+      - if: github.event_name == 'push' || inputs.sign_windows
+        uses: ./.github/actions/sign-windows
+        with:
+          file: build-msi/rclip-SetupFiles/rclip.msi
+          username: ${{ secrets.ES_USERNAME }}
+          password: ${{ secrets.ES_PASSWORD }}
+          totp-secret: ${{ secrets.ES_TOTP_SECRET }}
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: artifacts/*
+          path: build-msi/rclip-SetupFiles/rclip.msi
           if-no-files-found: error
 
   windows-test:
@@ -321,14 +277,14 @@ jobs:
           name: windows
       - name: Install MSI
         run: |
-          $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/i rclip-${{ needs.parse_tag.outputs.version }}.msi /quiet /norestart'
+          $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/i rclip.msi /quiet /norestart'
           if ($process.ExitCode -notin 0, 3010) { throw "msiexec failed with exit code $($process.ExitCode)" }
       - uses: ./.github/actions/test-system-rclip
         env:
           HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
 
   create_release:
-    needs: [parse_tag, libraw-source, wheel-test, snap-test, appimage-test, windows-test]
+    needs: [parse_tag, libraw-source, wheel-test, snap-test, windows-test]
     # the windows job doesn't run for pre-releases, but we need to create a release for pre-releases too
     if: ${{ github.event_name == 'push' && !cancelled() }}
     runs-on: ubuntu-22.04
@@ -343,12 +299,12 @@ jobs:
         with:
           path: artifacts/
           merge-multiple: true
-      - name: Rename the snaps and the AppImage for the GitHub releases page
+      - name: Rename the snaps for the GitHub releases page
         run: |
+          # rclip_<version>_<arch>.snap becomes rclip-<arch>.snap, like the names of the other files
           for snap in artifacts/*.snap; do
-            mv "$snap" "${snap//_/-}"
+            mv "$snap" "artifacts/rclip-${snap##*_}"
           done
-          mv artifacts/rclip-${{ needs.parse_tag.outputs.version }}-x86_64.AppImage artifacts/rclip-${{ needs.parse_tag.outputs.version }}-amd64.AppImage
       - name: Get previous public release tag
         id: previous_release
         env:

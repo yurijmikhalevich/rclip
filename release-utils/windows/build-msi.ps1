@@ -16,9 +16,9 @@ $project = $advinst.LoadProject($templatePath)
 $project.ProductDetails.Version = $Version
 $project.ProductDetails.UpgradeCode.UpgradeCode = "{7C6C2996-8E43-4D30-8D67-1A347DCFEEBF}"
 
-$project.InstallParameters.PackageType = "32bit"
+$project.InstallParameters.PackageType = "amd64"
 
-$buildPath = Join-Path -Path $currentDir -ChildPath "dist\rclip"
+$buildPath = Join-Path -Path $currentDir -ChildPath "dist\rclip-x86_64-pc-windows-msvc"
 $project.FilesComponent.AddFolderContentS("appdir", $buildPath)
 
 $pathEnvVar = $project.Environment.NewVariable("PATH", "[APPDIR]")

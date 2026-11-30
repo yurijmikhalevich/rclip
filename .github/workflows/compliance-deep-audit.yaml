@@ -84,25 +84,23 @@ jobs:
           python -m pip install scancode-toolkit==32.5.0 'pluggy<1.7'
           sudo apt-get update
           sudo apt-get install -y p7zip-full squashfs-tools
-      - name: Download latest AppImage, MSI, and Snaps
+      - name: Download latest archives, MSI, and Snaps
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download --pattern '*.AppImage' --pattern '*.msi' --pattern '*.snap' --dir release-artifacts
+        run: gh release download --pattern 'rclip-*.tar.gz' --pattern 'rclip-*.zip' --pattern '*.msi' --pattern '*.snap' --dir release-artifacts
       - name: Extract release artifacts
         run: |
-          mkdir appimage-root msi-root
-          chmod +x release-artifacts/*.AppImage
-          cd appimage-root
-          appimage_path=(../release-artifacts/*.AppImage)
-          "${appimage_path[0]}" --appimage-extract >/dev/null
-          cd ../msi-root
-          7z x ../release-artifacts/*.msi >/dev/null
-          cd ..
+          mkdir archives-root msi-root
+          for archive in release-artifacts/rclip-*.tar.gz; do
+            tar xzf "$archive" -C archives-root
+          done
+          7z x -oarchives-root release-artifacts/rclip-*.zip >/dev/null
+          7z x -omsi-root release-artifacts/*.msi >/dev/null
           unsquashfs -d snap-amd64-root release-artifacts/*-amd64.snap >/dev/null
           unsquashfs -d snap-arm64-root release-artifacts/*-arm64.snap >/dev/null
       - name: Generate informational release artifact ScanCode reports
         run: |
-          scancode --license --package --copyright --json-pp scancode-appimage.json appimage-root/squashfs-root
+          scancode --license --package --copyright --json-pp scancode-archives.json archives-root
           scancode --license --package --copyright --json-pp scancode-msi.json msi-root
           scancode --license --package --copyright --json-pp scancode-snap-amd64.json snap-amd64-root
           scancode --license --package --copyright --json-pp scancode-snap-arm64.json snap-arm64-root

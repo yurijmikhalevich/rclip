@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Packages the binary built by `cargo auditable build --release` into dist/: an archive with the
-# binary and the notices that must accompany it, a wheel for PyPI, and a CycloneDX SBOM.
+# Packages the binary built by `cargo auditable build --release` into dist/: an archive (a zip on
+# Windows) with the binary and the notices that must accompany it, a wheel for PyPI, and a CycloneDX
+# SBOM. The names of the archive and the SBOM have no version, so that the URLs of the latest
+# release's files stay the same.
 #
 # Usage: release-utils/package.sh <target triple>
 # Needs cargo-about, jq, Syft, and Python 3.11 or newer.
@@ -8,8 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 target=$1
-version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[0].version' | tr -d '\r')
-name=rclip-$version-$target
+name=rclip-$target
 binary=target/release/rclip
 if [[ $target == *windows* ]]; then
   binary+=.exe
@@ -28,6 +29,11 @@ if ! jq -e 'any(.components[]; .name == "rusqlite")' "dist/$name.cdx.json" > /de
   exit 1
 fi
 
-"$(command -v python3 || command -v python)" -I release-utils/pypi/build_wheel.py "dist/$name" "$target" dist
-tar -C dist -czf "dist/$name.tar.gz" "$name"
+python=$(command -v python3 || command -v python)
+"$python" -I release-utils/pypi/build_wheel.py "dist/$name" "$target" dist
+if [[ $target == *windows* ]]; then
+  (cd dist && "$python" -I -m zipfile -c "$name.zip" "$name")
+else
+  tar -C dist -czf "dist/$name.tar.gz" "$name"
+fi
 rm -r "dist/${name:?}"
