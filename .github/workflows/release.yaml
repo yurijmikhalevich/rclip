@@ -415,7 +415,10 @@ jobs:
         id: previous_release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IS_STABLE: ${{ needs.parse_tag.outputs.is_stable_version }}
         run: |
+          # Stable releases compare against the previous stable release, so their notes include the
+          # changes first shipped in the pre-releases in between.
           previous_tag=$(
             curl -fsSL \
               -H "Authorization: Bearer $GITHUB_TOKEN" \
@@ -425,6 +428,7 @@ jobs:
                 [
                   .[]
                   | select(.draft == false and .published_at != null and .tag_name != env.GITHUB_REF_NAME)
+                  | select(env.IS_STABLE == "false" or .prerelease == false)
                 ]
                 | sort_by(.published_at)
                 | if length == 0 then "" else .[-1].tag_name end
