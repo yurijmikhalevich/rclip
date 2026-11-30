@@ -39,9 +39,40 @@ jobs:
           echo "is_stable_version=$is_stable_version" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-  # All the other jobs package and test these binaries.
+  # Compiling runs the build scripts of every dependency, so this job gets no secrets.
   build:
     needs: parse_tag
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
+          - target: aarch64-apple-darwin
+            runner: macos-15
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2022
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2 # v2.90.2
+        with:
+          tool: cargo-auditable@0.7.7
+      - uses: ./.github/actions/rust-build-setup
+      # cargo-auditable records the crates compiled into the binary, which the SBOM is generated from
+      - run: cargo auditable build --release --locked
+      - uses: actions/upload-artifact@v7
+        with:
+          name: binary-${{ matrix.target }}
+          path: target/release/rclip${{ runner.os == 'Windows' && '.exe' || '' }}
+          if-no-files-found: error
+
+  # All the other jobs install and test these packages.
+  package:
+    needs: [parse_tag, build]
     strategy:
       matrix:
         include:
@@ -64,10 +95,14 @@ jobs:
       - uses: ./.github/actions/setup-syft
       - uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2 # v2.90.2
         with:
-          tool: cargo-about@0.9.3,cargo-auditable@0.7.7
-      - uses: ./.github/actions/rust-build-setup
-      # cargo-auditable records the crates compiled into the binary, which the SBOM is generated from
-      - run: cargo auditable build --release --locked
+          tool: cargo-about@0.9.3
+      - uses: actions/download-artifact@v8
+        with:
+          name: binary-${{ matrix.target }}
+          path: target/release/
+      # artifacts don't keep the executable bit
+      - run: chmod +x target/release/rclip*
+        shell: bash
       # signing is paid for, so pre-releases and dry runs don't get it unless asked
       - if: >-
           runner.os == 'Windows' &&
@@ -105,7 +140,7 @@ jobs:
           if-no-files-found: error
 
   wheel-test:
-    needs: build
+    needs: package
     strategy:
       matrix:
         include:
@@ -154,7 +189,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   snap-build:
-    needs: build
+    needs: package
     strategy:
       matrix:
         include:
@@ -233,7 +268,7 @@ jobs:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_LOGIN }}
 
   windows-build:
-    needs: [parse_tag, build]
+    needs: [parse_tag, package]
     # signing an MSI is paid for, so pre-releases don't get one
     if: >-
       (github.event_name == 'push' && needs.parse_tag.outputs.is_stable_version == 'true') ||
@@ -297,6 +332,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
+          # the packages, not the bare binaries they were made from
+          pattern: '{rclip-*,snap-*,windows,libraw-source}'
           path: artifacts/
           merge-multiple: true
       - name: Rename the snaps for the GitHub releases page
