@@ -2,6 +2,8 @@ name: compliance policy checks and reports
 
 on:
   pull_request:
+    # ready_for_review runs the ScanCode report when a draft is marked ready
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/actions/setup-syft/**
       - .github/workflows/compliance-deep-audit.yaml
@@ -46,7 +48,9 @@ jobs:
           path: THIRD_PARTY_NOTICES.txt
           if-no-files-found: error
 
+  # ScanCode is slow, so drafts and pull requests stacked on other pull requests only get the policy check.
   dependencies:
+    if: github.event_name != 'pull_request' || (github.base_ref == 'main' && !github.event.pull_request.draft)
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7

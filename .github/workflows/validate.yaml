@@ -2,6 +2,8 @@ name: validate
 
 on:
   pull_request:
+    # ready_for_review runs the tests when a draft is marked ready
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches:
       - main
@@ -22,7 +24,9 @@ jobs:
       - uses: actions/checkout@v6
       - run: cargo fmt --check
 
+  # The tests are slow, so drafts and pull requests stacked on other pull requests only get linted.
   test:
+    if: github.event_name != 'pull_request' || (github.base_ref == 'main' && !github.event.pull_request.draft)
     strategy:
       fail-fast: false
       matrix:
@@ -57,6 +61,7 @@ jobs:
           qemu-x86_64 -cpu Opteron_G1 "$GITHUB_WORKSPACE/target/release/rclip" cat | tee /dev/stderr | sed -n 2p | grep -F cat.jpg
 
   kitty-copy:
+    if: github.event_name != 'pull_request' || (github.base_ref == 'main' && !github.event.pull_request.draft)
     strategy:
       matrix:
         # Ubuntu 24.04 ships kitty 0.32, whose `kitten` has no `query_terminal`, while the official
