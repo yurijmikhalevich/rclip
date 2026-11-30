@@ -7,7 +7,7 @@
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use rclip::db::{Db, VectorCacheReset};
 use rclip::imaging::{self, RgbImage, preprocess};
 use rclip::index::{self, IndexOptions};
@@ -16,7 +16,21 @@ use rclip::model::{Model, VECTOR_SIZE};
 use rclip::search::{Query, Search};
 use rclip::walk::PathFilter;
 
+#[derive(clap::Parser)]
+struct Args {
+  #[arg(required = true)]
+  benchmarks: Vec<Benchmark>,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, PartialEq)]
+enum Benchmark {
+  Cifar100,
+  Imagenet,
+  SimilaritySearch,
+}
+
 fn main() -> Result<()> {
+  let Args { benchmarks } = clap::Parser::parse();
   let datasets =
     std::env::var_os("BENCHMARK_DATASET_DIR").map_or_else(|| PathBuf::from("benchmarks/datasets"), PathBuf::from);
   let batch_size = match std::env::var("BENCHMARK_BATCH_SIZE") {
@@ -26,23 +40,22 @@ fn main() -> Result<()> {
   let files = ModelFiles::new(&rclip::paths::datadir()?);
   files.ensure_downloaded()?;
   let model = Model::new(files);
-  let benchmarks: Vec<String> = std::env::args().skip(1).collect();
-  if benchmarks.is_empty() {
-    bail!("usage: benchmark <cifar100|imagenet|similarity-search>...");
-  }
   // indexing ImageNet takes hours, so the benchmarks that need it share one index
   let mut imagenet_index = None;
-  for benchmark in &benchmarks {
-    match benchmark.as_str() {
-      "cifar100" => cifar100(&model, &datasets, batch_size)?,
-      "imagenet" | "similarity-search" => {
+  for benchmark in benchmarks {
+    match benchmark {
+      Benchmark::Cifar100 => cifar100(&model, &datasets, batch_size)?,
+      Benchmark::Imagenet | Benchmark::SimilaritySearch => {
         if imagenet_index.is_none() {
           imagenet_index = Some(ImageNet::index(&model, &datasets, batch_size)?);
         }
         let index = imagenet_index.as_ref().expect("the images were just indexed");
-        if benchmark == "imagenet" { imagenet(&model, index, batch_size)? } else { similarity_search(&model, index)? }
+        if benchmark == Benchmark::Imagenet {
+          imagenet(&model, index, batch_size)?
+        } else {
+          similarity_search(&model, index)?
+        }
       }
-      _ => bail!("unknown benchmark: {benchmark}"),
     }
   }
   Ok(())
