@@ -10,8 +10,8 @@ use super::{IMAGE_RAW_EXT, ImageError, RgbImage, check_pixel_limit, heif, jp2, j
 /// Like Pillow, the format is detected from the file contents, except that RAW files are selected by `extension`:
 /// most RAW formats are TIFF files underneath, so their contents can't tell them apart from TIFFs.
 ///
-/// `max_pixels` of `None` disables the decompression-bomb cap. `min_side` lets the JPEG and HEIF
-/// decoders downscale while decoding, which skips most of the work for camera-sized photos, as long
+/// `max_pixels` of `None` disables the decompression-bomb cap. `min_side` lets the JPEG, JPEG 2000, and
+/// HEIF decoders downscale while decoding, which skips most of the work for camera-sized photos, as long
 /// as the shortest side stays at least that long.
 pub fn decode(
   data: &[u8],
@@ -22,7 +22,7 @@ pub fn decode(
   match format(data, extension)? {
     Format::Raw => raw::decode(data, max_pixels, min_side),
     Format::Heif => heif::decode(data, max_pixels, min_side),
-    Format::Jp2 => jp2::decode(data, max_pixels),
+    Format::Jp2 => jp2::decode(data, max_pixels, min_side),
     Format::Jpeg => jpeg::decode(data, max_pixels, min_side).map(|image| image.oriented(super::orientation(data))),
     Format::Generic(format) => Ok(to_rgb(decode_generic(data, format, max_pixels)?)),
   }
