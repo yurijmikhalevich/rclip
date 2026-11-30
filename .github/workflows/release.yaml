@@ -345,7 +345,8 @@ jobs:
           for snap in artifacts/*.snap; do
             mv "$snap" "artifacts/rclip-${snap##*_}"
           done
-      # lets anyone check that a file was built by this workflow: gh attestation verify <file> --repo <repository>
+      # lets anyone check that a file was built by this workflow:
+      # gh attestation verify <file> --repo <repository> --signer-workflow <repository>/.github/workflows/release.yaml
       - uses: actions/attest@v4
         with:
           subject-path: artifacts/*
