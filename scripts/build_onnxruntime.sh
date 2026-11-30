@@ -9,6 +9,7 @@ set -euo pipefail
 
 output=$(realpath -m "$1")
 work=$(mktemp -d)
+trap 'rm -rf "${work:?}"' EXIT
 python3 -I "$(dirname "$0")/fetch_onnxruntime_source.py" "$work/source"
 # The DISABLE options leave out what rclip's models don't use: traditional ML and text generation
 # operators, data types other than dense numeric tensors, models with external data, and GPU
@@ -27,4 +28,3 @@ cmake --build "$work/build" --target re2
 mkdir -p "$output"
 # ort finds the libraries by their paths in the build directory
 (cd "$work/build" && find . -name '*.a' -exec cp --parents -t "$output/" {} +)
-rm -rf "${work:?}"
