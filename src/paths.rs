@@ -1,13 +1,28 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
 pub fn datadir() -> Result<PathBuf> {
   let datadir = match std::env::var_os("RCLIP_DATADIR").filter(|value| !value.is_empty()) {
     Some(datadir) => PathBuf::from(datadir),
-    None => system_datadir()?.join("rclip"),
+    None => match std::env::var_os("SNAP_USER_COMMON").filter(|value| !value.is_empty()) {
+      Some(common) => snap_datadir(Path::new(&common), &system_datadir()?.join("rclip"))?,
+      None => system_datadir()?.join("rclip"),
+    },
   };
   std::fs::create_dir_all(&datadir).with_context(|| format!("cannot create {}", datadir.display()))?;
+  Ok(datadir)
+}
+
+/// A snap's home directory belongs to one revision of the snap, and snapd copies it, the index and the model
+/// included, into every new revision. So the snap keeps its data in the directory that all revisions share, and
+/// moves the data that earlier versions kept in the home directory there.
+fn snap_datadir(common: &Path, home_datadir: &Path) -> Result<PathBuf> {
+  let datadir = common.join("rclip");
+  if home_datadir.exists() && !datadir.exists() {
+    std::fs::rename(home_datadir, &datadir)
+      .with_context(|| format!("cannot move {} to {}", home_datadir.display(), datadir.display()))?;
+  }
   Ok(datadir)
 }
 
@@ -20,4 +35,29 @@ fn system_datadir() -> Result<PathBuf> {
   } else {
     home.join(".local").join("share")
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn moves_the_data_from_the_snaps_home_directory_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let (common, home_datadir) = (directory.path().join("common"), directory.path().join("home/.local/share/rclip"));
+    std::fs::create_dir_all(&common).unwrap();
+    std::fs::create_dir_all(&home_datadir).unwrap();
+    std::fs::write(home_datadir.join("db.sqlite3"), "index").unwrap();
+
+    let datadir = snap_datadir(&common, &home_datadir).unwrap();
+    assert_eq!(datadir, common.join("rclip"));
+    assert_eq!(std::fs::read_to_string(datadir.join("db.sqlite3")).unwrap(), "index");
+    assert!(!home_datadir.exists());
+
+    // reverting to a revision that predates the move and refreshing again brings back that revision's home data
+    std::fs::create_dir_all(&home_datadir).unwrap();
+    std::fs::write(home_datadir.join("db.sqlite3"), "older index").unwrap();
+    snap_datadir(&common, &home_datadir).unwrap();
+    assert_eq!(std::fs::read_to_string(datadir.join("db.sqlite3")).unwrap(), "index");
+  }
 }
