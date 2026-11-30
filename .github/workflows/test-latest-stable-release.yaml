@@ -80,19 +80,11 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
 
-  archive:
+  standalone-binary:
     needs: get_last_release_tag
     strategy:
       matrix:
-        include:
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-          - os: ubuntu-22.04-arm
-            target: aarch64-unknown-linux-gnu
-          - os: macos-15
-            target: aarch64-apple-darwin
-          - os: windows-2022
-            target: x86_64-pc-windows-msvc
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -100,18 +92,12 @@ jobs:
           ref: ${{ needs.get_last_release_tag.outputs.tag }}
           # the Rust test suite builds rclip, which needs LibRaw
           submodules: true
-      - name: Download & install the rclip archive
-        if: runner.os != 'Windows'
+      # the README's Linux install commands
+      - name: Download & install the rclip standalone binary
+        working-directory: ${{ runner.temp }}
         run: |
-          curl -fsSL https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-${{ matrix.target }}.tar.gz | tar xz
-          sudo mv rclip-${{ matrix.target }}/rclip /usr/local/bin/
-      - name: Download & install the rclip zip
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          Invoke-WebRequest -Uri https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-x86_64-pc-windows-msvc.zip -OutFile "$env:RUNNER_TEMP/rclip.zip"
-          Expand-Archive "$env:RUNNER_TEMP/rclip.zip" -DestinationPath $env:RUNNER_TEMP
-          "$env:RUNNER_TEMP\rclip-x86_64-pc-windows-msvc" >> $env:GITHUB_PATH
+          curl -fsSL https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-$(uname -m)-unknown-linux-gnu.tar.gz | tar xz
+          sudo mv rclip-*-unknown-linux-gnu/rclip /usr/local/bin/
       - uses: ./.github/actions/test-system-rclip
         env:
           HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
