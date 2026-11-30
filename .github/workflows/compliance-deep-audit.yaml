@@ -10,6 +10,7 @@ on:
       - about.hbs
       - about.toml
       - Cargo.lock
+      - Cargo.toml
       - compliance/**
       - Makefile
       - pyproject.toml
