@@ -24,9 +24,17 @@ changes the batch size from the default of 256.
 
 - **CIFAR-100**: download the binary version from <https://www.cs.toronto.edu/~kriz/cifar.html> and
   extract it, so that the test images are at `benchmarks/datasets/cifar-100-binary/test.bin`.
-- **ImageNet-1k**: clone <https://huggingface.co/datasets/imagenet-1k> into
-  `benchmarks/datasets/imagenet_1k` and extract the `train_images_*.tar.gz` archives under
-  `benchmarks/datasets/imagenet_1k/data`.
+- **ImageNet-1k**: accept the terms of <https://huggingface.co/datasets/ILSVRC/imagenet-1k>, log in
+  with `hf auth login`, and download the training images from the dataset's last revision before it
+  switched to Parquet:
+
+  ```bash
+  hf download ILSVRC/imagenet-1k classes.py data/train_images_{0..4}.tar.gz --repo-type dataset \
+    --revision 4603483700ee984ea9debe3ddbfdeae86f6489eb --local-dir benchmarks/datasets/imagenet_1k
+  for archive in benchmarks/datasets/imagenet_1k/data/*.tar.gz; do
+    tar xzf "$archive" -C benchmarks/datasets/imagenet_1k/data
+  done
+  ```
 
 ## Results
 
