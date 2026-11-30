@@ -1,4 +1,4 @@
-//! The library holds everything the `rclip` binary and the benchmarks in `examples/` share.
+//! The library holds everything the `rclip` binary and `benchmarks/benchmark.rs` share.
 
 pub mod cli;
 pub mod db;
