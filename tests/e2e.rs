@@ -202,7 +202,8 @@ fn search_heic() {
   let results = results(&output);
   let names: Vec<_> = results.iter().map(|(path, _)| path.trim_start_matches("<test_images_dir>")).collect();
   assert_eq!(names, ["bee.heic", "bee.jpg"], "{indexing}");
-  assert!((results[0].1 - 0.286).abs() <= 0.002 && (results[1].1 - 0.274).abs() <= 0.002, "{output}");
+  // macOS versions decode HEIC slightly differently: in CI, macOS 26 scores it 0.002 lower than macOS 27
+  assert!((results[0].1 - 0.272).abs() <= 0.003 && (results[1].1 - 0.262).abs() <= 0.002, "{output}");
 }
 
 #[test]
@@ -381,10 +382,22 @@ fn filepath_only_prints_paths() {
   let run = Run::new();
   let (success, output) = run.output(&images(), &["kitty", "-f", "-t", "3"]);
   assert!(success);
-  assert_eq!(
-    output,
-    "<test_images_dir>black kitty.jpeg\n<test_images_dir>cat.jpg\n<test_images_dir>black cat at night.jpg\n"
-  );
+  assert_eq!(sorted_lines(&output, '\n'), KITTY_TOP_3);
+}
+
+/// The best three matches for "kitty", sorted by path. "cat.jpg" and "black cat at night.jpg" score almost the same,
+/// so their order may differ between Core ML and ONNX Runtime.
+const KITTY_TOP_3: [&str; 3] =
+  ["<test_images_dir>black cat at night.jpg", "<test_images_dir>black kitty.jpeg", "<test_images_dir>cat.jpg"];
+
+/// The `terminator`-terminated lines of `output`, sorted; empty if a line is unterminated.
+fn sorted_lines(output: &str, terminator: char) -> Vec<&str> {
+  if !output.ends_with(terminator) {
+    return Vec::new();
+  }
+  let mut lines: Vec<&str> = output.split_terminator(terminator).collect();
+  lines.sort_unstable();
+  lines
 }
 
 #[test]
@@ -392,10 +405,7 @@ fn null_terminates_paths() {
   let run = Run::new();
   let (success, output) = run.output(&images(), &["kitty", "-0", "-t", "3"]);
   assert!(success);
-  assert_eq!(
-    output,
-    "<test_images_dir>black kitty.jpeg\0<test_images_dir>cat.jpg\0<test_images_dir>black cat at night.jpg\0"
-  );
+  assert_eq!(sorted_lines(&output, '\0'), KITTY_TOP_3);
 }
 
 #[test]

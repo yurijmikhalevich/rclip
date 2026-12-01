@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, params};
 
-pub const VERSION: i64 = 4;
+pub const VERSION: i64 = 5;
 /// Each image takes about 2.2 KB, so a 4 KB page holds only one; a 16 KB page holds seven, which makes the
 /// index about 40% smaller and faster to read.
 const PAGE_SIZE: i64 = 16384;
@@ -117,7 +117,7 @@ impl Db {
          please, update rclip: https://github.com/yurijmikhalevich/rclip/blob/main/README.md#installation"
       );
     }
-    if version < 3 && self.has_cached_vectors()? {
+    if version < 5 && self.has_cached_vectors()? {
       if reset == VectorCacheReset::Forbid {
         bail!(
           "the existing vector cache is incompatible with this rclip version; \
@@ -144,6 +144,11 @@ impl Db {
       // The hash column enables rename and duplicate detection.
       self.write("ALTER TABLE images ADD COLUMN hash TEXT", [])?;
       self.write("CREATE INDEX IF NOT EXISTS hash_index ON images(hash) WHERE deleted IS NULL", [])?;
+    }
+    if version < 5 {
+      // Images are now trimmed to 4:3 instead of cropped to their center square, so every embedding must be
+      // recomputed.
+      self.write("DELETE FROM images", [])?;
     }
     if stored.is_some() {
       self.write("UPDATE db_version SET version=?", [VERSION])?;
@@ -640,6 +645,22 @@ mod tests {
       )
       .unwrap();
     drop(connection);
+    assert!(Db::open(&path, VectorCacheReset::Forbid).is_err());
+    let db = Db::open(&path, VectorCacheReset::Allow).unwrap();
+    assert_eq!(db.image_state("/a.jpg").unwrap(), None);
+    let version: i64 = db.connection.query_row("SELECT version FROM db_version", [], |row| row.get(0)).unwrap();
+    assert_eq!(version, VERSION);
+  }
+
+  #[test]
+  fn rebuilds_the_vectors_of_version_4_indexes() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("db.sqlite3");
+    let db = Db::open(&path, VectorCacheReset::Allow).unwrap();
+    insert(&db, "/a.jpg", 1.0);
+    db.write("UPDATE db_version SET version=4", []).unwrap();
+    db.commit().unwrap();
+    drop(db);
     assert!(Db::open(&path, VectorCacheReset::Forbid).is_err());
     let db = Db::open(&path, VectorCacheReset::Allow).unwrap();
     assert_eq!(db.image_state("/a.jpg").unwrap(), None);

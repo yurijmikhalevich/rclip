@@ -59,13 +59,10 @@ changes the batch size from the default of 256.
 | --- | --- | --- |
 | `cifar100` | top-1 accuracy | 0.8072 |
 | `cifar100` | top-5 accuracy | 0.9609 |
-| `imagenet` | top-1 accuracy | 0.6874 |
-| `imagenet` | top-5 accuracy | 0.8958 |
-| `similarity-search` | accuracy | 0.5980 |
-| `wide-photos` | `edge` recall@1 / @5 / @10 | 0.2400 / 0.3333 / 0.4533 |
-| `wide-photos` | `center` recall@1 / @5 / @10 | 0.5882 / 0.8655 / 0.9412 |
+| `imagenet` | top-1 accuracy | 0.6832 |
+| `imagenet` | top-5 accuracy | 0.8935 |
+| `similarity-search` | accuracy | 0.5935 |
+| `wide-photos` | `edge` recall@1 / @5 / @10 | 0.3067 / 0.4000 / 0.5600 |
+| `wide-photos` | `center` recall@1 / @5 / @10 | 0.5630 / 0.8403 / 0.9244 |
 
-Measured with the ViT-B-32-256 DataComp-1B model on an M1 Max. The Python version of rclip, which
-these benchmarks were ported from, scored 0.8100 and 0.9608 on CIFAR-100 and 0.6874 and 0.8959 on
-ImageNet-1k. The small differences come from resizing images with `fast_image_resize` instead of
-Pillow; CIFAR-100's 32x32 images, which are enlarged eightfold, show them the most.
+Measured with the ViT-B-32-256 DataComp-1B model on an M1 Max.
