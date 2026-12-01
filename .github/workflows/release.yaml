@@ -375,17 +375,16 @@ jobs:
           )
           echo "tag=$previous_tag" >> "$GITHUB_OUTPUT"
           echo "Previous public release tag: ${previous_tag:-<none>}"
+      # gh uploads the files to a draft before publishing it, as an immutable release requires
       - name: Create Release
-        uses: ncipollo/release-action@v1
-        with:
-          name: ${{ github.ref_name }}
-          artifacts: artifacts/*
-          allowUpdates: true
-          artifactErrorsFailBuild: true
-          generateReleaseNotes: true
-          generateReleaseNotesPreviousTag: ${{ steps.previous_release.outputs.tag }}
-          prerelease: ${{ needs.parse_tag.outputs.is_stable_version == 'false' }}
-          token: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREVIOUS_TAG: ${{ steps.previous_release.outputs.tag }}
+          PRERELEASE: ${{ needs.parse_tag.outputs.is_stable_version == 'false' }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" --generate-notes ${PREVIOUS_TAG:+--notes-start-tag "$PREVIOUS_TAG"} \
+            --prerelease="$PRERELEASE"
 
   brew:
     # the formula downloads the binaries from the GitHub release
