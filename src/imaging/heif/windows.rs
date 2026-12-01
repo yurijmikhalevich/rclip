@@ -43,9 +43,10 @@ fn decode_with_com(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) 
         // Asking for a HEIF decoder by its format tells a missing or broken codec, such as one without the HEVC
         // codec it needs, apart from data that no decoder recognizes.
         if factory.CreateDecoder(&GUID_ContainerFormatHeif, std::ptr::null()).is_err() {
-          ImageError::decode(
+          ImageError::NoHeifCodec(
             "Windows has no working HEIF decoder; install the HEIF Image Extensions and HEVC Video Extensions \
-             from the Microsoft Store",
+             from the Microsoft Store"
+              .into(),
           )
         } else {
           wic("recognize the HEIF data")(error)

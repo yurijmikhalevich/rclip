@@ -20,7 +20,7 @@ from the list of crates that cargo-auditable embeds into the binary, with LibRaw
 added from `native_components.json`, and the source code of the LibRaw version the binaries were
 built with. The release fails before anything is published if the policy check fails.
 
-HEIC images are decoded only by the operating system's codec. Never add an HEVC or HEIF decoder.
+rclip never ships an HEVC or HEIF decoder; HEIC images are decoded only by a codec provided by the user's system.
 
 `notices/` contains the DNG notice required by Adobe:
 

@@ -1,11 +1,15 @@
-//! Only the operating system's codecs are used, so that rclip never ships a patent-encumbered HEVC decoder;
-//! where the system has none, HEIF images are unsupported.
+//! Only the system's codecs are used, so that rclip never ships a patent-encumbered HEVC decoder; where the
+//! system has none, HEIF images are unsupported.
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
 mod windows;
 
+#[cfg(target_os = "linux")]
+pub use linux::decode;
 #[cfg(target_os = "macos")]
 pub use macos::decode;
 #[cfg(windows)]
@@ -21,13 +25,13 @@ pub fn is_heif(data: &[u8]) -> bool {
     && fields.as_chunks::<4>().0.iter().any(|brand| matches!(brand, b"mif1" | b"msf1" | b"heic" | b"heix"))
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 pub fn decode(
   _data: &[u8],
   _max_pixels: Option<u64>,
   _min_side: Option<u32>,
 ) -> Result<super::RgbImage, super::ImageError> {
-  Err(super::ImageError::decode("native HEIF decoding is available only on macOS and Windows"))
+  Err(super::ImageError::NoHeifCodec("rclip decodes HEIF images only on Linux, macOS, and Windows".into()))
 }
 
 #[cfg(all(test, any(target_os = "macos", windows)))]
@@ -39,7 +43,7 @@ mod tests {
   /// them).
   fn large_heic() -> Option<Vec<u8>> {
     let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/large.heic")).unwrap();
-    if cfg!(windows) && matches!(decode(&data, "heic", None, None), Err(ImageError::Decode(_))) {
+    if cfg!(windows) && matches!(decode(&data, "heic", None, None), Err(ImageError::NoHeifCodec(_))) {
       eprintln!("skipping: the operating system HEIF codec is unavailable");
       return None;
     }

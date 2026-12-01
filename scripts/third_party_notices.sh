@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# rclip must not ship an HEVC decoder: HEIC images are decoded by the operating system's codec.
+# rclip does not ship an HEVC decoder: HEIC images are decoded by a codec provided by the user's system.
 if grep -E '^name = "(libde265-sys|libheif-rs|libheif-sys)"$' Cargo.lock >&2; then
   echo "error: Cargo.lock contains an HEVC or HEIF decoder" >&2
   exit 1

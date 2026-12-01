@@ -84,8 +84,15 @@ pub fn ensure_index(
   // Read before the walk, so that an image another rclip run indexes meanwhile is not taken for a missing one.
   let indexed = db.filepaths(directory)?;
   let progress = progress_bar();
-  let mut indexer =
-    Indexer { db, options, progress: &progress, seen: HashSet::new(), unreadable_dirs: Vec::new(), scanned: 0 };
+  let mut indexer = Indexer {
+    db,
+    options,
+    progress: &progress,
+    seen: HashSet::new(),
+    unreadable_dirs: Vec::new(),
+    missing_codecs: HashSet::new(),
+    scanned: 0,
+  };
   let result = indexer.run(encoder, filter, directory);
   progress.finish();
   result?;
@@ -102,6 +109,8 @@ struct Indexer<'a> {
   seen: HashSet<String>,
   /// Directories that could not be listed and entries that could not be inspected; their images keep their state.
   unreadable_dirs: Vec<String>,
+  /// Why the HEIC images skipped in this run couldn't be decoded, each reported once.
+  missing_codecs: HashSet<String>,
   scanned: u64,
 }
 
@@ -230,6 +239,11 @@ impl Indexer<'_> {
             Ok(Loaded::Decoded { hash, tensor }) => {
               batch.tensors.extend_from_slice(&tensor);
               batch.images.push((entry, hash));
+            }
+            Err(ImageError::NoHeifCodec(reason)) => {
+              if self.missing_codecs.insert(reason.clone()) {
+                self.warn(format!("skipping HEIC images: {reason}"));
+              }
             }
             Err(error) => self.warn(skip_message(&entry.path, &error)),
           }

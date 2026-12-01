@@ -47,6 +47,14 @@ jobs:
       - run: cargo test --release --locked --no-fail-fast
         env:
           RCLIP_TEST_DATADIR: ${{ runner.temp }}/rclip-test-data
+      - name: Decode HEIF images with the system's libheif
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          tests=$(cargo test --release --locked --lib --no-run --message-format=json | jq -r 'select(.profile.test) | .executable')
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" ubuntu:24.04 bash -c \
+            'apt-get update -qq && apt-get install -y -qq --no-install-recommends libheif1 > /dev/null && "$0" imaging::heif --include-ignored' \
+            "$tests"
       # ort's prebuilt ONNX Runtime needs AVX2, so check that the one built from source doesn't.
       - name: Index and search on an emulated x86-64-v1 CPU
         if: runner.os == 'Linux'
