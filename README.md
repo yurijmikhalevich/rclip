@@ -266,7 +266,7 @@ The output modes `--interactive`/`--force-interactive`, `--preview`/`--force-pre
 
 **rclip** always indexes the following image formats: `jpg`, `jpeg`, `png`, `webp`, `tiff`, `tif`, `bmp`, `gif`, `jp2`, `jxl`, `pnm`, `pbm`, `pgm`, and `ppm`.
 
-HEIC is supported on macOS (Image I/O) and Windows (WIC) when an HEIF/HEVC codec is installed; rclip doesn't bundle one. HEIC isn't available on Linux yet.
+**rclip** decodes HEIC with the system's codec when one is available; it doesn't bundle one. The snap can't use the system's codec, so it skips HEIC images.
 
 It also indexes RAW formats: `3fr`, `arw`, `cr2`, `cr3`, `dng`, `erf`, `iiq`, `mos`, `mrw`, `nef`, `nrw`, `orf`, `pef`, `raf`, `rw2`, and `srw`. A RAW file is skipped if an image with the same name, such as the JPEG a camera saves next to it, sits in the same directory, so the shot doesn't show up twice. To index the RAW files instead, exclude the other images, e.g. `--exclude '*.jpg'`; to skip RAW files, exclude them, e.g. `--exclude '*.cr2'`.
 
