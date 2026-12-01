@@ -3,8 +3,8 @@
 //! The work is pipelined so that every stage stays busy:
 //!
 //! ```text
-//! walker thread ──files──▶ coordinator ──jobs──▶ decode workers (hash, decode, preprocess)
-//!                          (owns the DB) ◀─images──┘
+//! walker thread ──files──▶ coordinator ──jobs──▶ workers (read and hash, or decode and preprocess)
+//!                          (owns the DB) ◀─results──┘
 //!                               │  ▲
 //!                         batches  embeddings
 //!                               ▼  │
@@ -49,10 +49,16 @@ pub fn loading_workers() -> usize {
   std::thread::available_parallelism().map_or(1, usize::from).clamp(1, MAX_LOADING_WORKERS)
 }
 
-struct LoadedImage {
-  entry: FileEntry,
-  hash: String,
-  tensor: Vec<f32>,
+/// A file is hashed before it is decoded, so that a renamed or duplicated image reuses its vector without the
+/// decoding, which costs far more than reading and hashing.
+enum Job {
+  Read(FileEntry),
+  Decode(FileEntry, String, Vec<u8>),
+}
+
+enum Loaded {
+  Read { hash: String, data: Vec<u8> },
+  Decoded { hash: String, tensor: Vec<f32> },
 }
 
 struct Batch {
@@ -122,16 +128,25 @@ impl Indexer<'_> {
     };
 
     let workers = self.options.workers;
-    let (jobs_tx, jobs_rx) = unbounded::<FileEntry>();
-    let (loaded_tx, loaded_rx) = unbounded::<(FileEntry, Result<LoadedImage, ImageError>)>();
+    let (jobs_tx, jobs_rx) = unbounded::<Job>();
+    let (loaded_tx, loaded_rx) = unbounded::<(FileEntry, Result<Loaded, ImageError>)>();
     let loaders: Vec<_> = (0..workers)
       .map(|_| {
         let (jobs_rx, loaded_tx, max_pixels) = (jobs_rx.clone(), loaded_tx.clone(), self.options.max_pixels);
         std::thread::spawn(move || {
-          for entry in jobs_rx {
-            let result = imaging::catch_panic(|| load_image(&entry, max_pixels))
-              .unwrap_or_else(|message| Err(ImageError::Decode(message)));
-            if loaded_tx.send((entry, result)).is_err() {
+          for job in jobs_rx {
+            let message = match job {
+              Job::Read(entry) => {
+                let result = std::fs::read(&entry.path).map(|data| Loaded::Read { hash: file_hash(&data), data });
+                (entry, result.map_err(ImageError::from))
+              }
+              Job::Decode(entry, hash, data) => {
+                let result = imaging::catch_panic(|| decode_image(&entry.path, &data, max_pixels))
+                  .unwrap_or_else(|message| Err(ImageError::Decode(message)));
+                (entry, result.map(|tensor| Loaded::Decoded { hash, tensor }))
+              }
+            };
+            if loaded_tx.send(message).is_err() {
               break;
             }
           }
@@ -155,8 +170,8 @@ impl Indexer<'_> {
     &mut self,
     encoder: impl FnOnce() -> Result<Encoder>,
     entries: &Receiver<Result<FileEntry, WalkIssue>>,
-    jobs: &Sender<FileEntry>,
-    loaded: &Receiver<(FileEntry, Result<LoadedImage, ImageError>)>,
+    jobs: &Sender<Job>,
+    loaded: &Receiver<(FileEntry, Result<Loaded, ImageError>)>,
   ) -> Result<()> {
     // The encoder is loaded lazily: an up-to-date index needs no model at all.
     let mut encoder = Some(encoder);
@@ -199,10 +214,21 @@ impl Indexer<'_> {
           Err(_) => walking = false,
         },
         recv(loaded) -> message => {
-          let (entry, image) = message.expect("loaders outlive in-flight jobs");
+          let (entry, result) = message.expect("loaders outlive in-flight jobs");
           in_flight -= 1;
-          match image {
-            Ok(image) => self.add_loaded(image, &mut batch)?,
+          match result {
+            Ok(Loaded::Read { hash, data }) => match self.db.vector_by_hash(&hash, entry.size)? {
+              // A renamed or duplicated file: reuse the vector instead of recomputing it.
+              Some(vector) => self.upsert(&entry, &hash, &vector)?,
+              None => {
+                jobs.send(Job::Decode(entry, hash, data)).expect("loaders outlive the scan");
+                in_flight += 1;
+              }
+            },
+            Ok(Loaded::Decoded { hash, tensor }) => {
+              batch.tensors.extend_from_slice(&tensor);
+              batch.images.push((entry, hash));
+            }
             Err(error) => self.warn(skip_message(&entry.path, &error)),
           }
         },
@@ -218,7 +244,7 @@ impl Indexer<'_> {
     }
   }
 
-  fn scan(&mut self, entry: FileEntry, jobs: &Sender<FileEntry>, in_flight: &mut usize) -> Result<()> {
+  fn scan(&mut self, entry: FileEntry, jobs: &Sender<Job>, in_flight: &mut usize) -> Result<()> {
     self.progress.inc(1);
     if self.options.raw_support
       && IMAGE_RAW_EXT.contains(&imaging::file_extension(&entry.path).as_str())
@@ -240,19 +266,8 @@ impl Indexer<'_> {
       self.seen.insert(entry.path);
       return Ok(());
     }
-    jobs.send(entry).expect("loaders outlive the scan");
+    jobs.send(Job::Read(entry)).expect("loaders outlive the scan");
     *in_flight += 1;
-    Ok(())
-  }
-
-  fn add_loaded(&mut self, image: LoadedImage, batch: &mut Batch) -> Result<()> {
-    if let Some(vector) = self.db.vector_by_hash(&image.hash, image.entry.size)? {
-      // A renamed or duplicated file: reuse the vector instead of recomputing it.
-      self.upsert(&image.entry, &image.hash, &vector)?;
-      return Ok(());
-    }
-    batch.tensors.extend_from_slice(&image.tensor);
-    batch.images.push((image.entry, image.hash));
     Ok(())
   }
 
@@ -362,13 +377,9 @@ impl Drop for Inference {
   }
 }
 
-fn load_image(entry: &FileEntry, max_pixels: Option<u64>) -> Result<LoadedImage, ImageError> {
-  let data = std::fs::read(&entry.path)?;
-  let hash = file_hash(&data);
-  let extension = imaging::file_extension(&entry.path);
-  let image = imaging::decode(&data, &extension, max_pixels, Some(preprocess::IMAGE_SIZE))?;
-  drop(data);
-  Ok(LoadedImage { entry: entry.clone(), hash, tensor: preprocess::preprocess(&image) })
+fn decode_image(path: &str, data: &[u8], max_pixels: Option<u64>) -> Result<Vec<f32>, ImageError> {
+  let image = imaging::decode(data, &imaging::file_extension(path), max_pixels, Some(preprocess::IMAGE_SIZE))?;
+  Ok(preprocess::preprocess(&image))
 }
 
 /// SHA-256 of the first MiB and the last KiB of a file, used to recognize renamed and duplicated
@@ -657,6 +668,19 @@ mod tests {
     library.index();
     assert_eq!(library.images(), ["copy.png", "new.png"]);
     assert!(library.state("old.png").deleted);
+    assert_eq!(library.encoded(), 1);
+  }
+
+  #[test]
+  fn reuses_vectors_without_decoding_the_images_again() {
+    let library = Library::new();
+    library.write("large.png", &png(50, 10));
+    let filter = PathFilter::new(None, false, false);
+    library.index_with(&filter, &library.root(), None);
+    std::fs::copy(library.path("large.png"), library.path("copy.png")).unwrap();
+    // decoding the copy would fail, as it is over the pixel limit
+    library.index_with(&filter, &library.root(), Some(100));
+    assert_eq!(library.images(), ["copy.png", "large.png"]);
     assert_eq!(library.encoded(), 1);
   }
 
