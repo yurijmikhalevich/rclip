@@ -1,5 +1,5 @@
 name: Build ONNX Runtime
-description: Builds or restores the static ONNX Runtime libraries for Linux and makes the rclip build link them
+description: Builds or restores the static ONNX Runtime libraries for Linux and makes the rclip build link them with its WebGPU feature
 
 runs:
   using: composite
@@ -20,4 +20,6 @@ runs:
         sudo apt-get install -y --no-install-recommends ninja-build
         scripts/build_onnxruntime.sh "$RUNNER_TEMP/onnxruntime"
     - shell: bash
-      run: echo "ORT_LIB_LOCATION=$RUNNER_TEMP/onnxruntime" >> "$GITHUB_ENV"
+      run: |
+        echo "ORT_LIB_LOCATION=$RUNNER_TEMP/onnxruntime" >> "$GITHUB_ENV"
+        echo "FEATURES=--features webgpu" >> "$GITHUB_ENV"

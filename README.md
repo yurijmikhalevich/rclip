@@ -95,7 +95,7 @@ cd photos && rclip "search query"
 
 <img alt="rclip usage demo" src="https://raw.githubusercontent.com/yurijmikhalevich/rclip/main/resources/rclip-usage.gif" width="640px" />
 
-The first run in a directory indexes its images. How long it takes depends on their number and your CPU: 7 minutes for 50,000 images and 3 hours for 1.28 million on an M1 Max MacBook, or 15 hours for 84,725 photos on a NAS with an Intel Celeron J3455. Later runs only index added or changed images and drop deleted ones; if nothing changed, pass `--no-indexing` (`-n`) to skip the check.
+The first run in a directory indexes its images. rclip indexes on the GPU through Core ML on macOS and through Vulkan on Linux (except in the snap), and on the CPU where there is no GPU it can use. How long it takes depends on the number of images and your hardware: 7 minutes for 50,000 images and 3 hours for 1.28 million on an M1 Max MacBook, or 15 hours for 84,725 photos on a NAS with an Intel Celeron J3455. Later runs only index added or changed images and drop deleted ones; if nothing changed, pass `--no-indexing` (`-n`) to skip the check.
 
 Video demo: https://www.youtube.com/watch?v=tAJHXOkHidw.
 
@@ -272,7 +272,7 @@ cargo build --release
 ./target/release/rclip "search query"
 ```
 
-The build downloads a prebuilt ONNX Runtime and compiles libjpeg-turbo, SQLite, zlib, and [LibRaw](vendor/README.md), which is a git submodule, from source. The prebuilt ONNX Runtime needs a CPU with AVX2 on x86-64. To run on older CPUs, build it from source with `scripts/build_onnxruntime.sh <directory>` on Linux, which also needs [Ninja](https://ninja-build.org/) (`sudo apt install ninja-build` on Debian and Ubuntu) and takes about half an hour, and set `ORT_LIB_LOCATION=<directory>` when building rclip. Run the tests with `cargo test --release`; the end-to-end tests download the model on their first run.
+The build downloads a prebuilt ONNX Runtime and compiles libjpeg-turbo, SQLite, zlib, and [LibRaw](vendor/README.md), which is a git submodule, from source. The prebuilt ONNX Runtime needs a CPU with AVX2 on x86-64. To run on older CPUs, build it from source with `scripts/build_onnxruntime.sh <directory>` on Linux, which also needs [Ninja](https://ninja-build.org/) (`sudo apt install ninja-build` on Debian and Ubuntu) and takes about half an hour. Then build rclip with `ORT_LIB_LOCATION=<directory> cargo build --release --features webgpu`; the feature links the WebGPU execution provider of that ONNX Runtime, which indexes on the GPU. Run the tests with `cargo test --release`, adding `--features webgpu` when building with that ONNX Runtime; the end-to-end tests download the model on their first run.
 
 ## Distribution compliance
 

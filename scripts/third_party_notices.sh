@@ -13,8 +13,16 @@ if grep -E '^name = "(libde265-sys|libheif-rs|libheif-sys)"$' Cargo.lock >&2; th
   exit 1
 fi
 
-# the Rust crates, grouped by licence; fails when a crate needs a licence about.toml doesn't accept
-cargo about generate --locked --fail "$@" about.hbs
+# The Linux binaries are built with the webgpu feature: they index on the GPU through ONNX Runtime's WebGPU
+# execution provider.
+features=
+if [[ $* != *--target* || $* == *linux* ]]; then
+  features="--features webgpu"
+fi
+
+# the Rust crates, grouped by licence; fails when a crate needs a licence about.toml doesn't accept. $features is
+# unquoted, so that it expands to two arguments or none.
+cargo about generate --locked --fail $features "$@" about.hbs
 
 rule=$(printf '=%.0s' {1..80})
 packages=$(cargo metadata --locked --format-version 1)
@@ -56,3 +64,9 @@ section "LibRaw $libraw, used under the Common Development and Distribution Lice
 Its source code is at https://github.com/LibRaw/LibRaw/tree/$libraw" \
   vendor/libraw/COPYRIGHT vendor/libraw/LICENSE.CDDL compliance/notices/ADOBE-DNG-PATENT-LICENSE.txt
 section "ONNX Runtime $onnxruntime" "compliance/onnxruntime-$onnxruntime"/{LICENSE,ThirdPartyNotices.txt}
+
+# ONNX Runtime's notices cover Dawn, which its WebGPU execution provider runs on, but not the header-only libraries
+# Dawn is compiled with.
+if [[ -n $features ]]; then
+  section "Vulkan-Headers, Vulkan-Utility-Libraries, and SPIRV-Headers (compiled into Dawn)" compliance/dawn/*
+fi

@@ -57,4 +57,9 @@ When `Cargo.lock`, the LibRaw submodule, or the ONNX Runtime version changes:
 3. Add the licence files of a newly bundled native library to `scripts/third_party_notices.sh`.
 4. When ONNX Runtime changes, replace `onnxruntime-<version>` with the `LICENSE` and
    `ThirdPartyNotices.txt` of the new version, and update its version in `native_components.json`.
+   Its notices cover Dawn, which its WebGPU execution provider runs on in the Linux binaries, but
+   not the header-only libraries Dawn is compiled with. `dawn/` has their licences at the revisions
+   Dawn's `DEPS` file pins for the Dawn version in ONNX Runtime's `cmake/deps.txt` (v20260916.214021
+   in ONNX Runtime 1.31.0): SPIRV-Headers 04fd3caa, Vulkan-Headers ee2ec5fd, and
+   Vulkan-Utility-Libraries 930a38bc. Update them with ONNX Runtime.
 5. Run `scripts/third_party_notices.sh > /dev/null`.

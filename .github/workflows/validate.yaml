@@ -37,14 +37,14 @@ jobs:
         with:
           submodules: true
       - uses: ./.github/actions/rust-build-setup
-      - run: cargo clippy --release --locked --all-targets -- -D warnings
+      - run: cargo clippy --release --locked --all-targets ${{ env.FEATURES }} -- -D warnings
       # The end-to-end tests download the model; caching it avoids Hugging Face's anonymous per-IP
       # rate limit, which is shared with other GitHub-hosted runners.
       - uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/rclip-test-data
           key: rclip-test-data-${{ runner.os }}-${{ hashFiles('src/model/download.rs') }}
-      - run: cargo test --release --locked --no-fail-fast
+      - run: cargo test --release --locked --no-fail-fast ${{ env.FEATURES }}
         env:
           RCLIP_TEST_DATADIR: ${{ runner.temp }}/rclip-test-data
       - name: Decode HEIF images with the system's libheif
