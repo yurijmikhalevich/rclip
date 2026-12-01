@@ -2,8 +2,10 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::{self, Metadata};
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+use crossbeam_channel::{bounded, unbounded};
 
 use crate::imaging::{IMAGE_EXT, IMAGE_RAW_EXT};
 
@@ -93,7 +95,7 @@ pub enum WalkIssue {
   NonUtf8(PathBuf),
 }
 
-/// Walks `root` depth-first and calls `visit` for every image file that passes `filter`, until
+/// Walks `root` and calls `visit` for every image file that passes `filter`, until
 /// `visit` returns `false`. Symlinks are followed, with cycle protection for symlinked directories.
 pub fn walk(root: &str, filter: &PathFilter, mut visit: impl FnMut(Result<FileEntry, WalkIssue>) -> bool) {
   walk_paths(root, filter, |found| {
@@ -165,98 +167,123 @@ fn list_dir(dir: &str) -> std::io::Result<impl Iterator<Item = std::io::Result<L
 /// The real path of a directory being walked, linked to the directory it was reached from.
 struct RealDir {
   path: PathBuf,
-  parent: Option<Rc<RealDir>>,
+  parent: Option<Arc<RealDir>>,
 }
 
+/// Listing is bound by the file system's latency rather than the CPU, so more listers than cores keep a network
+/// share busy; each waits on about three round trips per directory.
+const LISTING_THREADS: usize = 16;
+
+type Dir = (String, Arc<RealDir>);
+
+/// Lists directories on [`LISTING_THREADS`] threads and calls `visit` on the calling thread, in no particular order.
 fn walk_paths(root: &str, filter: &PathFilter, mut visit: impl FnMut(Found) -> bool) {
   let real_root = RealDir { path: fs::canonicalize(root).unwrap_or_else(|_| root.into()), parent: None };
-  let mut stack = vec![(root.to_string(), Rc::new(real_root))];
-  while let Some((dir, real_dir)) = stack.pop() {
-    let entries = match list_dir(&dir) {
-      Ok(entries) => entries,
-      Err(error) => {
-        if !visit(Found::Issue(WalkIssue::UnreadableDir(dir, error))) {
-          return;
+  let (dirs_tx, dirs_rx) = unbounded::<Dir>();
+  // Bounded, so that the listers don't run ahead of a slow visitor and hold the whole tree in memory.
+  let (listings_tx, listings_rx) = bounded::<(Vec<Found>, Vec<Dir>)>(LISTING_THREADS);
+  std::thread::scope(|scope| {
+    for _ in 0..LISTING_THREADS {
+      let (dirs_rx, listings_tx) = (dirs_rx.clone(), listings_tx.clone());
+      scope.spawn(move || {
+        for (dir, real_dir) in dirs_rx {
+          if listings_tx.send(scan_dir(root, filter, dir, &real_dir)).is_err() {
+            break;
+          }
         }
+      });
+    }
+    drop((dirs_rx, listings_tx));
+    dirs_tx.send((root.to_string(), Arc::new(real_root))).expect("the listers are running");
+    let mut pending = 1;
+    while pending > 0 {
+      let (found, subdirs) = listings_rx.recv().expect("the listers outlive pending directories");
+      pending = pending - 1 + subdirs.len();
+      for subdir in subdirs {
+        dirs_tx.send(subdir).expect("the listers are running");
+      }
+      if !found.into_iter().all(&mut visit) {
+        break;
+      }
+    }
+    // Closing both channels stops each lister after at most one more directory.
+    drop((dirs_tx, listings_rx));
+  });
+}
+
+/// The images and issues found in `dir`, and the subdirectories to list next.
+fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir>) -> (Vec<Found>, Vec<Dir>) {
+  let (mut found, mut subdirs) = (Vec::new(), Vec::new());
+  let entries = match list_dir(&dir) {
+    Ok(entries) => entries,
+    Err(error) => return (vec![Found::Issue(WalkIssue::UnreadableDir(dir, error))], subdirs),
+  };
+  for entry in entries {
+    let entry = match entry {
+      Ok(entry) => entry,
+      // the rest of the listing is lost, so the directory's images are kept as they are
+      Err(error) => {
+        found.push(Found::Issue(WalkIssue::UnreadableDir(dir, error)));
+        break;
+      }
+    };
+    let Some(name) = entry.name.to_str() else {
+      found.push(Found::Issue(WalkIssue::NonUtf8(Path::new(&dir).join(&entry.name))));
+      continue;
+    };
+    if filter.is_hidden(name) {
+      continue;
+    }
+    let path = join(&dir, name);
+    let kind = match entry.kind {
+      Ok(kind) => kind,
+      Err(error) => {
+        found.push(Found::Issue(WalkIssue::UnreadableDir(path, error)));
         continue;
       }
     };
-    for entry in entries {
-      let entry = match entry {
-        Ok(entry) => entry,
-        // the rest of the listing is lost, so the directory's images are kept as they are
-        Err(error) => {
-          if !visit(Found::Issue(WalkIssue::UnreadableDir(dir, error))) {
-            return;
-          }
-          break;
+    let is_symlink = matches!(kind, Kind::Symlink);
+    let (is_dir, stamp) = if is_symlink {
+      match fs::metadata(&path) {
+        Ok(metadata) => {
+          (metadata.is_dir(), metadata.is_file().then(|| (modified_at(&metadata), metadata.len() as i64)))
         }
-      };
-      let Some(name) = entry.name.to_str() else {
-        if !visit(Found::Issue(WalkIssue::NonUtf8(Path::new(&dir).join(&entry.name)))) {
-          return;
-        }
-        continue;
-      };
-      if filter.is_hidden(name) {
-        continue;
-      }
-      let path = join(&dir, name);
-      let kind = match entry.kind {
-        Ok(kind) => kind,
+        // a dangling symlink
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
         Err(error) => {
-          if !visit(Found::Issue(WalkIssue::UnreadableDir(path, error))) {
-            return;
-          }
+          found.push(Found::Issue(WalkIssue::UnreadableDir(path, error)));
           continue;
         }
-      };
-      let is_symlink = matches!(kind, Kind::Symlink);
-      let (is_dir, stamp) = if is_symlink {
-        match fs::metadata(&path) {
-          Ok(metadata) => {
-            (metadata.is_dir(), metadata.is_file().then(|| (modified_at(&metadata), metadata.len() as i64)))
-          }
-          // a dangling symlink
-          Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+      }
+    } else {
+      (matches!(kind, Kind::Dir), entry.stamp)
+    };
+    if is_dir {
+      if filter.is_excluded_dir(relative_path(&path, root)) {
+        continue;
+      }
+      let real_path = if is_symlink {
+        match fs::canonicalize(&path) {
+          Ok(target) => target,
           Err(error) => {
-            if !visit(Found::Issue(WalkIssue::UnreadableDir(path, error))) {
-              return;
-            }
+            found.push(Found::Issue(WalkIssue::UnreadableDir(path, error)));
             continue;
           }
         }
       } else {
-        (matches!(kind, Kind::Dir), entry.stamp)
+        real_dir.path.join(name)
       };
-      if is_dir {
-        if filter.is_excluded_dir(relative_path(&path, root)) {
-          continue;
-        }
-        let real_path = if is_symlink {
-          match fs::canonicalize(&path) {
-            Ok(target) => target,
-            Err(error) => {
-              if !visit(Found::Issue(WalkIssue::UnreadableDir(path, error))) {
-                return;
-              }
-              continue;
-            }
-          }
-        } else {
-          real_dir.path.join(name)
-        };
-        // A symlink back to a directory on its own branch would repeat forever; other aliases are walked, so each of
-        // their paths stays indexed.
-        if std::iter::successors(Some(&real_dir), |dir| dir.parent.as_ref()).any(|dir| dir.path == real_path) {
-          continue;
-        }
-        stack.push((path, Rc::new(RealDir { path: real_path, parent: Some(Rc::clone(&real_dir)) })));
-      } else if filter.is_image_name(name) && !visit(Found::File { path, stamp }) {
-        return;
+      // A symlink back to a directory on its own branch would repeat forever; other aliases are walked, so each of
+      // their paths stays indexed.
+      if std::iter::successors(Some(real_dir), |dir| dir.parent.as_ref()).any(|dir| dir.path == real_path) {
+        continue;
       }
+      subdirs.push((path, Arc::new(RealDir { path: real_path, parent: Some(Arc::clone(real_dir)) })));
+    } else if filter.is_image_name(name) {
+      found.push(Found::File { path, stamp });
     }
   }
+  (found, subdirs)
 }
 
 fn join(dir: &str, name: &str) -> String {
@@ -369,6 +396,25 @@ mod tests {
       }
       assert_eq!(walked(&base, &PathFilter::new(None, false, false)), ["a.jpg", "nested/b.jpg"]);
     }
+  }
+
+  #[test]
+  fn finds_every_image_in_a_tree_wider_and_deeper_than_the_listers() {
+    let root = tempfile::tempdir().unwrap();
+    let mut expected = Vec::new();
+    for branch in 0..LISTING_THREADS * 2 {
+      let mut dir = format!("b{branch}");
+      for depth in 0..4 {
+        for image in 0..3 {
+          let path = format!("{dir}/{image}.jpg");
+          touch(root.path(), &path);
+          expected.push(path);
+        }
+        dir = format!("{dir}/d{depth}");
+      }
+    }
+    expected.sort();
+    assert_eq!(walked(root.path(), &PathFilter::new(None, false, false)), expected);
   }
 
   #[test]
