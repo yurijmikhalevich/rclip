@@ -59,10 +59,10 @@ changes the batch size from the default of 256.
 | --- | --- | --- |
 | `cifar100` | top-1 accuracy | 0.8072 |
 | `cifar100` | top-5 accuracy | 0.9609 |
-| `imagenet` | top-1 accuracy | 0.6832 |
-| `imagenet` | top-5 accuracy | 0.8935 |
+| `imagenet` | top-1 accuracy | 0.6827 |
+| `imagenet` | top-5 accuracy | 0.8932 |
 | `similarity-search` | accuracy | 0.5935 |
-| `wide-photos` | `edge` recall@1 / @5 / @10 | 0.3067 / 0.4000 / 0.5600 |
-| `wide-photos` | `center` recall@1 / @5 / @10 | 0.5630 / 0.8403 / 0.9244 |
+| `wide-photos` | `edge` recall@1 / @5 / @10 | 0.2933 / 0.4000 / 0.5600 |
+| `wide-photos` | `center` recall@1 / @5 / @10 | 0.5630 / 0.8319 / 0.9244 |
 
 Measured with the ViT-B-32-256 DataComp-1B model on an M1 Max.

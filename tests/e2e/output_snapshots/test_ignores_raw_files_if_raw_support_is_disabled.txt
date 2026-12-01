@@ -1,2 +1,2 @@
 score	filepath
-0.317	"<test_images_dir>boats on a lake.png"
+0.315	"<test_images_dir>boats on a lake.png"

@@ -6,6 +6,6 @@ score	filepath
 0.140	"<test_images_dir>magpie.pbm"
 0.131	"<test_images_dir>black kitty.jpeg"
 0.131	"<test_images_dir>black cat at night.jpg"
-0.125	"<test_images_dir>tree.webp"
+0.126	"<test_images_dir>tree.webp"
 0.121	"<test_images_dir>books.jpg"
 0.120	"<test_images_dir>black cat sleeping on a chair.JPG"

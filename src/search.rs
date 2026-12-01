@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Result, anyhow};
 
 use crate::db::{Db, ImageCursor};
-use crate::model::{FeatureVector, Model, QueryError, VECTOR_SIZE, is_file_path, split_multiplier};
+use crate::model::{FeatureVector, Model, QueryError, is_file_path, split_multiplier};
 use crate::walk::PathFilter;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -92,6 +92,7 @@ impl Search<'_> {
     top_k: usize,
     cancel: Option<&AtomicBool>,
   ) -> Result<Vec<SearchResult>, SearchError> {
+    let query = crate::vector::Query::new(features);
     let rankings = self
       .db
       .scan_vectors(
@@ -103,7 +104,7 @@ impl Search<'_> {
             check(cancel)?;
           }
           if !self.filter.is_excluded(filepath, self.directory) && !excluded.contains(filepath) {
-            ranking.push(dot(features, vector), filepath);
+            ranking.push(query.score(vector), filepath);
           }
           Ok(())
         },
@@ -188,20 +189,6 @@ impl Ranking {
   }
 }
 
-/// Dot product of a double-precision query with a stored little-endian float32 vector.
-fn dot(query: &[f64], vector: &[u8]) -> f64 {
-  debug_assert_eq!(vector.len(), VECTOR_SIZE * 4);
-  // Eight independent accumulators let the compiler keep the multiply-adds in SIMD registers.
-  let mut sums = [0.0f64; 8];
-  for (query, values) in query.as_chunks::<8>().0.iter().zip(vector.as_chunks::<32>().0) {
-    for lane in 0..8 {
-      let value = f32::from_le_bytes(values[lane * 4..lane * 4 + 4].try_into().expect("four bytes"));
-      sums[lane] += query[lane] * f64::from(value);
-    }
-  }
-  sums.iter().sum()
-}
-
 /// The absolute paths of the local images among `queries`, as the model reads them.
 fn query_image_paths<'a>(cwd: &Path, queries: impl Iterator<Item = &'a String>) -> HashSet<String> {
   queries
@@ -230,9 +217,10 @@ pub fn absolute_path(cwd: &Path, path: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::model::VECTOR_SIZE;
 
   fn vector(values: impl IntoIterator<Item = f32>) -> Vec<u8> {
-    values.into_iter().flat_map(f32::to_le_bytes).collect()
+    crate::vector::encode(&values.into_iter().collect::<Vec<_>>())
   }
 
   /// The exclusions split paths at the platform's separator.
@@ -256,14 +244,6 @@ mod tests {
 
   fn model() -> Model {
     Model::new(crate::model::download::ModelFiles::new(Path::new("/nonexistent")))
-  }
-
-  #[test]
-  fn dot_product_matches_a_naive_sum() {
-    let query: Vec<f64> = (0..VECTOR_SIZE).map(|i| (i as f64).sin()).collect();
-    let values: Vec<f32> = (0..VECTOR_SIZE).map(|i| (i as f32 * 0.37).cos()).collect();
-    let naive: f64 = query.iter().zip(&values).map(|(q, v)| q * f64::from(*v)).sum();
-    assert!((dot(&query, &vector(values)) - naive).abs() < 1e-9);
   }
 
   #[test]
@@ -311,10 +291,13 @@ mod tests {
     let (model, filter) = (model(), PathFilter::new(Some(vec!["private".into()]), false, false));
     let search = Search { db: &db, model: &model, filter: &filter, directory: &native("/p") };
     let query_images = HashSet::from([native("/p/query.jpg")]);
-    let ranked = |top_k| search.rank(&features(), &query_images, top_k, None).unwrap();
-    let result = |path, score| SearchResult { filepath: native(path), score };
-    assert_eq!(ranked(1), [result("/p/a.jpg", 2.0)]);
-    assert_eq!(ranked(10), [result("/p/a.jpg", 2.0), result("/p/b.jpg", 1.0)]);
+    // stored vectors are quantized, so scores are rounded to compare them
+    let ranked = |top_k| {
+      let results = search.rank(&features(), &query_images, top_k, None).unwrap();
+      results.into_iter().map(|result| (result.filepath, (result.score * 1e6).round() / 1e6)).collect::<Vec<_>>()
+    };
+    assert_eq!(ranked(1), [(native("/p/a.jpg"), 2.0)]);
+    assert_eq!(ranked(10), [(native("/p/a.jpg"), 2.0), (native("/p/b.jpg"), 1.0)]);
   }
 
   #[test]

@@ -14,6 +14,7 @@ use rclip::index::{self, IndexOptions};
 use rclip::model::download::ModelFiles;
 use rclip::model::{Model, VECTOR_SIZE};
 use rclip::search::{Query, Search};
+use rclip::vector;
 use rclip::walk::PathFilter;
 
 #[derive(clap::Parser)]
@@ -82,7 +83,8 @@ fn cifar100(model: &Model, datasets: &Path, batch_size: usize) -> Result<()> {
     }
     let features = model.image_features(tensors)?;
     for (record, image) in batch.as_chunks::<RECORD>().0.iter().zip(features.as_chunks::<VECTOR_SIZE>().0) {
-      accuracy.add(&best_classes(image, &classes), usize::from(record[1]));
+      let scores = classes.as_chunks::<VECTOR_SIZE>().0.iter().map(|class| f64::from(dot(class, image)));
+      accuracy.add(&best_classes(scores), usize::from(record[1]));
     }
   }
   accuracy.print();
@@ -94,11 +96,14 @@ fn imagenet(model: &Model, imagenet: &ImageNet, batch_size: usize) -> Result<()>
   let classes = &imagenet.classes;
   let descriptions: Vec<String> = classes.iter().map(|(_, description)| format!("photo of {description}")).collect();
   let features = text_features(model, &descriptions.iter().map(String::as_str).collect::<Vec<_>>(), batch_size)?;
+  // scored like a search scores the stored vectors
+  let queries: Vec<vector::Query> =
+    features.as_chunks::<VECTOR_SIZE>().0.iter().map(|class| vector::Query::new(&class.map(f64::from))).collect();
   let accuracies =
     imagenet.index.db.scan_vectors(&imagenet.index.directory, Accuracy::default, |accuracy, filepath, vector| {
-      let image: Vec<f32> = vector.as_chunks::<4>().0.iter().map(|bytes| f32::from_le_bytes(*bytes)).collect();
       let target = classes.iter().position(|(id, _)| id == image_class(filepath));
-      accuracy.add(&best_classes(&image, &features), target.context("the image belongs to an unknown class")?);
+      let scores = queries.iter().map(|query| query.score(vector));
+      accuracy.add(&best_classes(scores), target.context("the image belongs to an unknown class")?);
       Ok(())
     })?;
   let mut total = Accuracy::default();
@@ -236,17 +241,15 @@ fn text_features(model: &Model, texts: &[&str], batch_size: usize) -> Result<Vec
   Ok(features)
 }
 
-/// The indexes of the five classes most similar to `image`, best first.
-fn best_classes(image: &[f32], classes: &[f32]) -> Vec<usize> {
-  let mut scores: Vec<(usize, f32)> = classes
-    .as_chunks::<VECTOR_SIZE>()
-    .0
-    .iter()
-    .map(|class| class.iter().zip(image).map(|(class, image)| class * image).sum())
-    .enumerate()
-    .collect();
+/// The indexes of the five best-scoring classes, best first.
+fn best_classes(scores: impl Iterator<Item = f64>) -> Vec<usize> {
+  let mut scores: Vec<(usize, f64)> = scores.enumerate().collect();
   scores.sort_by(|a, b| b.1.total_cmp(&a.1));
   scores.iter().take(5).map(|(class, _)| *class).collect()
+}
+
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+  a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
 #[derive(Default)]
