@@ -16,7 +16,7 @@
 
 use std::collections::HashSet;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -55,7 +55,7 @@ pub fn loading_workers() -> usize {
 /// read in full and decoded, which costs far more than hashing.
 enum Job {
   Hash(FileEntry),
-  Decode(FileEntry, String),
+  Decode(FileEntry),
 }
 
 enum Loaded {
@@ -142,10 +142,10 @@ impl Indexer<'_> {
                 let result = file_hash(&entry.path).map(Loaded::Hashed);
                 (entry, result.map_err(ImageError::from))
               }
-              Job::Decode(entry, hash) => {
+              Job::Decode(entry) => {
                 let result = imaging::catch_panic(|| decode_image(&entry.path, max_pixels))
                   .unwrap_or_else(|message| Err(ImageError::Decode(message)));
-                (entry, result.map(|tensor| Loaded::Decoded { hash, tensor }))
+                (entry, result.map(|(hash, tensor)| Loaded::Decoded { hash, tensor }))
               }
             };
             if loaded_tx.send(message).is_err() {
@@ -223,7 +223,7 @@ impl Indexer<'_> {
               // A renamed or duplicated file: reuse the vector instead of recomputing it.
               Some(vector) => self.upsert(&entry, &hash, &vector)?,
               None => {
-                jobs.send(Job::Decode(entry, hash)).expect("loaders outlive the scan");
+                jobs.send(Job::Decode(entry)).expect("loaders outlive the scan");
                 in_flight += 1;
               }
             },
@@ -379,16 +379,22 @@ impl Drop for Inference {
   }
 }
 
-fn decode_image(path: &str, max_pixels: Option<u64>) -> Result<Vec<f32>, ImageError> {
+/// Returns the hash of the bytes it decodes rather than reusing the earlier [`file_hash`], so that a file changed in
+/// between doesn't store its new vector under its old hash, which duplicates of the old content would reuse.
+fn decode_image(path: &str, max_pixels: Option<u64>) -> Result<(String, Vec<f32>), ImageError> {
   let data = std::fs::read(path)?;
+  let hash = hash_head_and_tail(Cursor::new(&data))?;
   let image = imaging::decode(&data, &imaging::file_extension(path), max_pixels, Some(preprocess::IMAGE_SIZE))?;
-  Ok(preprocess::preprocess(&image))
+  Ok((hash, preprocess::preprocess(&image)))
 }
 
-/// SHA-256 of the first MiB and the last KiB of a file, used to recognize renamed and duplicated
-/// files without reading them in full.
 fn file_hash(path: &str) -> std::io::Result<String> {
-  let mut file = File::open(path)?;
+  hash_head_and_tail(File::open(path)?)
+}
+
+/// SHA-256 of the first MiB and the last KiB, which recognizes renamed and duplicated files without reading them in
+/// full.
+fn hash_head_and_tail(mut file: impl Read + Seek) -> std::io::Result<String> {
   let mut head = Vec::new();
   (&mut file).take(1024 * 1024).read_to_end(&mut head)?;
   let mut hasher = Sha256::new();
@@ -867,6 +873,7 @@ mod tests {
     expected.update(&large[large.len() - 1024..]);
     let expected: String = expected.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
     assert_eq!(file_hash(&library.path("large")).unwrap(), expected);
+    assert_eq!(hash_head_and_tail(Cursor::new(&large)).unwrap(), expected);
   }
 
   #[test]
