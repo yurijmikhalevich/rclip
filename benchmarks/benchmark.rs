@@ -1,6 +1,6 @@
 //! Accuracy benchmarks for the model and the search pipeline.
 //!
-//! Usage: `cargo run --release --example benchmark -- <cifar100|imagenet|similarity-search>...`
+//! Usage: `cargo run --release --example benchmark -- <cifar100|imagenet|similarity-search|wide-photos>...`
 //!
 //! `benchmarks/README.md` explains how to get the datasets and lists the expected results.
 
@@ -27,6 +27,7 @@ enum Benchmark {
   Cifar100,
   Imagenet,
   SimilaritySearch,
+  WidePhotos,
 }
 
 fn main() -> Result<()> {
@@ -45,6 +46,7 @@ fn main() -> Result<()> {
   for benchmark in benchmarks {
     match benchmark {
       Benchmark::Cifar100 => cifar100(&model, &datasets, batch_size)?,
+      Benchmark::WidePhotos => wide_photos(&model, &datasets, batch_size)?,
       Benchmark::Imagenet | Benchmark::SimilaritySearch => {
         if imagenet_index.is_none() {
           imagenet_index = Some(ImageNet::index(&model, &datasets, batch_size)?);
@@ -92,12 +94,13 @@ fn imagenet(model: &Model, imagenet: &ImageNet, batch_size: usize) -> Result<()>
   let classes = &imagenet.classes;
   let descriptions: Vec<String> = classes.iter().map(|(_, description)| format!("photo of {description}")).collect();
   let features = text_features(model, &descriptions.iter().map(String::as_str).collect::<Vec<_>>(), batch_size)?;
-  let accuracies = imagenet.db.scan_vectors(&imagenet.images, Accuracy::default, |accuracy, filepath, vector| {
-    let image: Vec<f32> = vector.as_chunks::<4>().0.iter().map(|bytes| f32::from_le_bytes(*bytes)).collect();
-    let target = classes.iter().position(|(id, _)| id == image_class(filepath));
-    accuracy.add(&best_classes(&image, &features), target.context("the image belongs to an unknown class")?);
-    Ok(())
-  })?;
+  let accuracies =
+    imagenet.index.db.scan_vectors(&imagenet.index.directory, Accuracy::default, |accuracy, filepath, vector| {
+      let image: Vec<f32> = vector.as_chunks::<4>().0.iter().map(|bytes| f32::from_le_bytes(*bytes)).collect();
+      let target = classes.iter().position(|(id, _)| id == image_class(filepath));
+      accuracy.add(&best_classes(&image, &features), target.context("the image belongs to an unknown class")?);
+      Ok(())
+    })?;
   let mut total = Accuracy::default();
   for accuracy in accuracies {
     total.processed += accuracy.processed;
@@ -113,9 +116,9 @@ fn imagenet(model: &Model, imagenet: &ImageNet, batch_size: usize) -> Result<()>
 fn similarity_search(model: &Model, imagenet: &ImageNet) -> Result<()> {
   const QUERIES_PER_CLASS: usize = 10;
   let filter = PathFilter::new(None, false, false);
-  let search = Search { db: &imagenet.db, model, filter: &filter, directory: &imagenet.images };
+  let search = Search { db: &imagenet.index.db, model, filter: &filter, directory: &imagenet.index.directory };
   // sorted, so every run queries the same images
-  let mut filepaths = imagenet.db.filepaths(&imagenet.images)?;
+  let mut filepaths = imagenet.index.db.filepaths(&imagenet.index.directory)?;
   filepaths.sort();
   let (mut queries, mut accuracy) = (0, 0.0);
   for (class, _) in &imagenet.classes {
@@ -131,24 +134,58 @@ fn similarity_search(model: &Model, imagenet: &ImageNet) -> Result<()> {
   Ok(())
 }
 
-struct ImageNet {
-  db: Db,
-  /// Holds the index; deleted when the benchmark ends. Fields drop in order, so the index closes first.
-  _datadir: tempfile::TempDir,
-  images: String,
-  /// The class IDs with their descriptions.
-  classes: Vec<(String, String)>,
+/// Searches the Open Images validation photos by the hand-written queries in `wide-photos.tsv` and reports how
+/// often each query finds its photo among the best 1, 5, and 10 matches. Every photo is at least 4:3 or 3:4; `edge`
+/// queries describe things near its edges, which a square crop of the center would cut off, and `center` queries
+/// describe things in its center.
+fn wide_photos(model: &Model, datasets: &Path, batch_size: usize) -> Result<()> {
+  let index = TemporaryIndex::new(model, &datasets.join("open_images").join("validation"), batch_size)?;
+  let queries = Path::new(env!("CARGO_MANIFEST_DIR")).join("benchmarks").join("wide-photos.tsv");
+  let queries = std::fs::read_to_string(queries).context("cannot read the queries")?;
+  let filter = PathFilter::new(None, false, false);
+  let search = Search { db: &index.db, model, filter: &filter, directory: &index.directory };
+  for region in ["edge", "center"] {
+    let (mut queried, mut found) = (0, [0; 3]);
+    for line in queries.lines().filter(|line| !line.is_empty() && !line.starts_with('#')) {
+      let [query, image, line_region] = line.split('\t').collect::<Vec<_>>()[..] else {
+        anyhow::bail!("a query line is not a query, an image ID, and a region: {line}");
+      };
+      if line_region != region {
+        continue;
+      }
+      let filepath = format!("{}{}{image}.jpg", index.directory, std::path::MAIN_SEPARATOR);
+      index
+        .db
+        .image_state(&filepath)?
+        .with_context(|| format!("{filepath} is not indexed; see benchmarks/README.md"))?;
+      let results = search.search(&Query { query, add: &[], subtract: &[] }, 10, None)?;
+      let rank = results.iter().position(|result| result.filepath == filepath);
+      queried += 1;
+      for (found, k) in found.iter_mut().zip([1, 5, 10]) {
+        *found += u32::from(rank.is_some_and(|rank| rank < k));
+      }
+    }
+    println!("{region} queries: {queried}");
+    for (found, k) in found.iter().zip([1, 5, 10]) {
+      println!("{region} recall@{k}: {:.4}", f64::from(*found) / f64::from(queried));
+    }
+  }
+  Ok(())
 }
 
-impl ImageNet {
-  /// Indexes the training images into a temporary index.
-  fn index(model: &Model, datasets: &Path, batch_size: usize) -> Result<Self> {
-    let dataset = std::path::absolute(datasets.join("imagenet_1k"))?;
-    let source = std::fs::read_to_string(dataset.join("classes.py")).context("cannot read the classes")?;
-    let entry = regex::Regex::new(r#"(?m)^\s*"(n\d+)": "(.*)",?$"#).expect("the pattern is valid");
-    let classes: Vec<(String, String)> =
-      entry.captures_iter(&source).map(|class| (class[1].to_string(), class[2].to_string())).collect();
-    let images = dataset.join("data").into_os_string().into_string().ok().context("the dataset path is not UTF-8")?;
+/// An index of a directory in a temporary data directory, deleted when the benchmark ends.
+struct TemporaryIndex {
+  db: Db,
+  /// Fields drop in order, so the index closes before its directory is deleted.
+  _datadir: tempfile::TempDir,
+  /// The absolute path of the indexed directory.
+  directory: String,
+}
+
+impl TemporaryIndex {
+  fn new(model: &Model, directory: &Path, batch_size: usize) -> Result<Self> {
+    let directory =
+      std::path::absolute(directory)?.into_os_string().into_string().ok().context("the dataset path is not UTF-8")?;
     let datadir = tempfile::tempdir()?;
     let db = Db::open(&datadir.path().join("db.sqlite3"), VectorCacheReset::Allow)?;
     let workers = index::loading_workers();
@@ -162,8 +199,26 @@ impl ImageNet {
       let encoder = model.index_encoder()?;
       Ok(Box::new(move |batch| encoder.encode(batch)))
     };
-    index::ensure_index(&db, encoder, &PathFilter::new(None, false, false), &images, &options)?;
-    Ok(ImageNet { _datadir: datadir, db, images, classes })
+    index::ensure_index(&db, encoder, &PathFilter::new(None, false, false), &directory, &options)?;
+    Ok(TemporaryIndex { db, _datadir: datadir, directory })
+  }
+}
+
+struct ImageNet {
+  index: TemporaryIndex,
+  /// The class IDs with their descriptions.
+  classes: Vec<(String, String)>,
+}
+
+impl ImageNet {
+  /// Indexes the training images into a temporary index.
+  fn index(model: &Model, datasets: &Path, batch_size: usize) -> Result<Self> {
+    let dataset = datasets.join("imagenet_1k");
+    let source = std::fs::read_to_string(dataset.join("classes.py")).context("cannot read the classes")?;
+    let entry = regex::Regex::new(r#"(?m)^\s*"(n\d+)": "(.*)",?$"#).expect("the pattern is valid");
+    let classes: Vec<(String, String)> =
+      entry.captures_iter(&source).map(|class| (class[1].to_string(), class[2].to_string())).collect();
+    Ok(ImageNet { index: TemporaryIndex::new(model, &dataset.join("data"), batch_size)?, classes })
   }
 }
 
