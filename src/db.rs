@@ -159,7 +159,13 @@ impl Db {
     } else {
       self.write("INSERT INTO db_version(version) VALUES (?)", [VERSION])?;
     }
-    self.commit()
+    self.commit()?;
+    if stored.is_some_and(|stored| stored < 6) {
+      // SQLite reuses the space of deleted vectors instead of returning it, so without this, an index would stay the
+      // size of its 32-bit vectors. Without the vectors, compacting it is quick.
+      self.connection.execute_batch("VACUUM")?;
+    }
+    Ok(())
   }
 
   /// Rebuilds an index stored in small pages, which makes it smaller and faster to search.
@@ -673,6 +679,31 @@ mod tests {
       let current: i64 = db.connection.query_row("SELECT version FROM db_version", [], |row| row.get(0)).unwrap();
       assert_eq!(current, VERSION);
     }
+  }
+
+  #[test]
+  fn shrinks_an_index_whose_vectors_it_deletes() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("db.sqlite3");
+    drop(Db::open(&path, VectorCacheReset::Allow).unwrap());
+    let db = open_without_rebuilding(&path);
+    for index in 0..1000 {
+      let vector = vec![0; 2048];
+      db.upsert_image(&NewImage {
+        filepath: &format!("/{index}.jpg"),
+        modified_at: 1.0,
+        size: 1,
+        vector: &vector,
+        hash: "hash",
+      })
+      .unwrap();
+    }
+    db.write("UPDATE db_version SET version=5", []).unwrap();
+    db.commit().unwrap();
+    drop(db);
+    assert!(std::fs::metadata(&path).unwrap().len() > 2_000_000);
+    drop(Db::open(&path, VectorCacheReset::Allow).unwrap());
+    assert!(std::fs::metadata(&path).unwrap().len() < 200_000);
   }
 
   #[test]
