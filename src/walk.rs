@@ -1,10 +1,16 @@
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::fs::{self, Metadata};
-use std::path::{MAIN_SEPARATOR, PathBuf};
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::imaging::{IMAGE_EXT, IMAGE_RAW_EXT};
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos::list_dir;
 
 pub const DEFAULT_EXCLUDE_DIRS: &[&str] = &["@eaDir", "node_modules", ".git", "System Volume Information"];
 
@@ -92,7 +98,8 @@ pub enum WalkIssue {
 pub fn walk(root: &str, filter: &PathFilter, mut visit: impl FnMut(Result<FileEntry, WalkIssue>) -> bool) {
   walk_paths(root, filter, |found| {
     let entry = match found {
-      Found::File { path, metadata } => match metadata.map_or_else(|| fs::metadata(&path), Ok) {
+      Found::File { path, stamp: Some((modified_at, size)) } => Ok(FileEntry { path, modified_at, size }),
+      Found::File { path, stamp: None } => match fs::metadata(&path) {
         Ok(metadata) if metadata.is_file() => {
           Ok(FileEntry { modified_at: modified_at(&metadata), size: metadata.len() as i64, path })
         }
@@ -119,12 +126,40 @@ pub fn count(root: &str, filter: &PathFilter, stop: &AtomicBool) -> u64 {
 }
 
 enum Found {
-  /// An image file; `metadata` is known already when the file was reached through a symlink.
+  /// An image file, with its modification time and size when they are known already.
   File {
     path: String,
-    metadata: Option<Metadata>,
+    stamp: Option<(f64, i64)>,
   },
   Issue(WalkIssue),
+}
+
+/// An entry of a directory listing.
+struct Listed {
+  name: OsString,
+  kind: std::io::Result<Kind>,
+  /// The modification time and size of a regular file, when the listing provides them.
+  stamp: Option<(f64, i64)>,
+}
+
+enum Kind {
+  Dir,
+  File,
+  Symlink,
+  Other,
+}
+
+#[cfg(not(target_os = "macos"))]
+fn list_dir(dir: &str) -> std::io::Result<impl Iterator<Item = std::io::Result<Listed>> + use<>> {
+  let kind = |file_type: fs::FileType| match file_type {
+    file_type if file_type.is_dir() => Kind::Dir,
+    file_type if file_type.is_symlink() => Kind::Symlink,
+    file_type if file_type.is_file() => Kind::File,
+    _ => Kind::Other,
+  };
+  Ok(fs::read_dir(dir)?.map(move |entry| {
+    entry.map(|entry| Listed { kind: entry.file_type().map(kind), name: entry.file_name(), stamp: None })
+  }))
 }
 
 /// The real path of a directory being walked, linked to the directory it was reached from.
@@ -137,7 +172,7 @@ fn walk_paths(root: &str, filter: &PathFilter, mut visit: impl FnMut(Found) -> b
   let real_root = RealDir { path: fs::canonicalize(root).unwrap_or_else(|_| root.into()), parent: None };
   let mut stack = vec![(root.to_string(), Rc::new(real_root))];
   while let Some((dir, real_dir)) = stack.pop() {
-    let entries = match fs::read_dir(&dir) {
+    let entries = match list_dir(&dir) {
       Ok(entries) => entries,
       Err(error) => {
         if !visit(Found::Issue(WalkIssue::UnreadableDir(dir, error))) {
@@ -157,9 +192,8 @@ fn walk_paths(root: &str, filter: &PathFilter, mut visit: impl FnMut(Found) -> b
           break;
         }
       };
-      let file_name = entry.file_name();
-      let Some(name) = file_name.to_str() else {
-        if !visit(Found::Issue(WalkIssue::NonUtf8(entry.path()))) {
+      let Some(name) = entry.name.to_str() else {
+        if !visit(Found::Issue(WalkIssue::NonUtf8(Path::new(&dir).join(&entry.name)))) {
           return;
         }
         continue;
@@ -168,8 +202,8 @@ fn walk_paths(root: &str, filter: &PathFilter, mut visit: impl FnMut(Found) -> b
         continue;
       }
       let path = join(&dir, name);
-      let file_type = match entry.file_type() {
-        Ok(file_type) => file_type,
+      let kind = match entry.kind {
+        Ok(kind) => kind,
         Err(error) => {
           if !visit(Found::Issue(WalkIssue::UnreadableDir(path, error))) {
             return;
@@ -177,9 +211,12 @@ fn walk_paths(root: &str, filter: &PathFilter, mut visit: impl FnMut(Found) -> b
           continue;
         }
       };
-      let (is_dir, metadata) = if file_type.is_symlink() {
+      let is_symlink = matches!(kind, Kind::Symlink);
+      let (is_dir, stamp) = if is_symlink {
         match fs::metadata(&path) {
-          Ok(metadata) => (metadata.is_dir(), Some(metadata)),
+          Ok(metadata) => {
+            (metadata.is_dir(), metadata.is_file().then(|| (modified_at(&metadata), metadata.len() as i64)))
+          }
           // a dangling symlink
           Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
           Err(error) => {
@@ -190,13 +227,13 @@ fn walk_paths(root: &str, filter: &PathFilter, mut visit: impl FnMut(Found) -> b
           }
         }
       } else {
-        (file_type.is_dir(), None)
+        (matches!(kind, Kind::Dir), entry.stamp)
       };
       if is_dir {
         if filter.is_excluded_dir(relative_path(&path, root)) {
           continue;
         }
-        let real_path = if file_type.is_symlink() {
+        let real_path = if is_symlink {
           match fs::canonicalize(&path) {
             Ok(target) => target,
             Err(error) => {
@@ -215,7 +252,7 @@ fn walk_paths(root: &str, filter: &PathFilter, mut visit: impl FnMut(Found) -> b
           continue;
         }
         stack.push((path, Rc::new(RealDir { path: real_path, parent: Some(Rc::clone(&real_dir)) })));
-      } else if filter.is_image_name(name) && !visit(Found::File { path, metadata }) {
+      } else if filter.is_image_name(name) && !visit(Found::File { path, stamp }) {
         return;
       }
     }
@@ -230,7 +267,12 @@ fn join(dir: &str, name: &str) -> String {
 #[cfg(unix)]
 pub fn modified_at(metadata: &Metadata) -> f64 {
   use std::os::unix::fs::MetadataExt;
-  metadata.mtime() as f64 + metadata.mtime_nsec() as f64 * 1e-9
+  timestamp(metadata.mtime(), metadata.mtime_nsec())
+}
+
+#[cfg(unix)]
+fn timestamp(seconds: i64, nanoseconds: i64) -> f64 {
+  seconds as f64 + nanoseconds as f64 * 1e-9
 }
 
 #[cfg(windows)]
