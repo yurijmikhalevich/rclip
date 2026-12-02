@@ -49,11 +49,13 @@ impl OnnxModel {
   }
 
   /// Loads the model onto the GPU when rclip is built with WebGPU and Vulkan reports a GPU, and onto the CPU
-  /// otherwise. ONNX Runtime also falls back to the CPU when WebGPU can't use that GPU.
+  /// otherwise, or when WebGPU fails to load it, as when the GPU is out of memory.
   pub fn load_for_indexing(path: &Path) -> Result<Self> {
     #[cfg(feature = "webgpu")]
     if has_vulkan_gpu() {
-      return Self::load_with(path, &[ort::ep::WebGPU::default().build()]);
+      if let Ok(model) = Self::load_with(path, &[ort::ep::WebGPU::default().build()]) {
+        return Ok(model);
+      }
     }
     Self::load(path)
   }
