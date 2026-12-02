@@ -75,7 +75,7 @@ pub fn decode(data: &[u8], max_pixels: Option<u64>, _min_side: Option<u32>) -> R
     heif.check((heif.get_primary_image_handle)(context.0, &mut handle.0))?;
     // The pixel limit applies to the coded image, which libheif decodes in full before cropping it.
     let (width, height) = ((heif.handle_get_ispe_width)(handle.0), (heif.handle_get_ispe_height)(handle.0));
-    let (Ok(width), Ok(height)) = (u32::try_from(width), u32::try_from(height)) else {
+    let (Ok(width @ 1..), Ok(height @ 1..)) = (u32::try_from(width), u32::try_from(height)) else {
       return Err(ImageError::decode("libheif returned invalid image dimensions"));
     };
     check_pixel_limit(width, height, max_pixels)?;
