@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::{self, Metadata};
+use std::panic::AssertUnwindSafe;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -175,11 +176,15 @@ struct RealDir {
 const LISTING_THREADS: usize = 16;
 
 /// A listing that returns its first entry later than this, on average, waits on a disk or network share: cached
-/// listings return it in tens of microseconds, and a Celeron NAS stays well under 1 ms, while a seek or network round
-/// trip takes milliseconds. Tests add listers from the start, so that they cover listing in parallel.
+/// listings return it in tens of microseconds, and on a Celeron NAS mostly within 0.7 ms, while a seek or network round
+/// trip takes milliseconds. In tests, any directories waiting add a lister, so that tests cover listing in parallel.
 const SLOW_LISTING: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_millis(1) };
 
 type Dir = (String, Arc<RealDir>);
+
+/// The images and issues found in a directory, the subdirectories to list next, and how long the listing took to
+/// return its first entry.
+type Listing = (Vec<Found>, Vec<Dir>, Duration);
 
 /// Decides when the walk adds a lister. Cached directories are listed on one thread, since listing them in parallel
 /// gains little, and made a cached walk on ZFS twice as slow while burning six times the CPU.
@@ -207,17 +212,23 @@ impl Listers {
 
 /// Lists directories on up to [`LISTING_THREADS`] threads and calls `visit` on the calling thread, in no particular
 /// order.
-fn walk_paths(root: &str, filter: &PathFilter, mut visit: impl FnMut(Found) -> bool) {
+fn walk_paths(root: &str, filter: &PathFilter, visit: impl FnMut(Found) -> bool) {
   let real_root = RealDir { path: fs::canonicalize(root).unwrap_or_else(|_| root.into()), parent: None };
+  list_dirs((root.to_string(), Arc::new(real_root)), |(dir, real_dir)| scan_dir(root, filter, dir, &real_dir), visit);
+}
+
+/// Lists `root` and the subdirectories `scan` finds, and re-raises a panic in `scan` on the calling thread.
+fn list_dirs(root: Dir, scan: impl Fn(Dir) -> Listing + Sync, mut visit: impl FnMut(Found) -> bool) {
   let (dirs_tx, dirs_rx) = unbounded::<Dir>();
   // Bounded, so that the listers don't run ahead of a slow visitor and hold the whole tree in memory.
-  let (listings_tx, listings_rx) = bounded::<(Vec<Found>, Vec<Dir>, Duration)>(LISTING_THREADS);
+  let (listings_tx, listings_rx) = bounded::<std::thread::Result<Listing>>(LISTING_THREADS);
   std::thread::scope(|scope| {
     let add_lister = || {
-      let (dirs_rx, listings_tx) = (dirs_rx.clone(), listings_tx.clone());
+      let (dirs_rx, listings_tx, scan) = (dirs_rx.clone(), listings_tx.clone(), &scan);
       scope.spawn(move || {
-        for (dir, real_dir) in dirs_rx {
-          if listings_tx.send(scan_dir(root, filter, dir, &real_dir)).is_err() {
+        for dir in dirs_rx {
+          // A panicking lister can't close the channel, which the walk holds a sender of, so it sends the panic.
+          if listings_tx.send(std::panic::catch_unwind(AssertUnwindSafe(|| scan(dir)))).is_err() {
             break;
           }
         }
@@ -225,13 +236,14 @@ fn walk_paths(root: &str, filter: &PathFilter, mut visit: impl FnMut(Found) -> b
     };
     add_lister();
     let mut listers = Listers::new(SLOW_LISTING);
-    dirs_tx.send((root.to_string(), Arc::new(real_root))).expect("the listers are running");
+    dirs_tx.send(root).expect("the walk holds a receiver");
     let mut pending = 1;
     while pending > 0 {
-      let (found, subdirs, first_entry) = listings_rx.recv().expect("the listers outlive pending directories");
+      let listing = listings_rx.recv().expect("the walk holds a sender");
+      let (found, subdirs, first_entry) = listing.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
       pending = pending - 1 + subdirs.len();
       for subdir in subdirs {
-        dirs_tx.send(subdir).expect("the listers are running");
+        dirs_tx.send(subdir).expect("the walk holds a receiver");
       }
       if listers.add_after(first_entry, !dirs_tx.is_empty()) {
         add_lister();
@@ -240,14 +252,13 @@ fn walk_paths(root: &str, filter: &PathFilter, mut visit: impl FnMut(Found) -> b
         break;
       }
     }
-    // Closing both channels stops each lister after at most one more directory.
+    // Closing both channels stops each lister after at most one more directory. Moving them into this closure also
+    // closes them when it panics; otherwise the scope would wait forever for the listers.
     drop((dirs_tx, listings_rx));
   });
 }
 
-/// The images and issues found in `dir`, the subdirectories to list next, and how long the listing took to return its
-/// first entry.
-fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir>) -> (Vec<Found>, Vec<Dir>, Duration) {
+fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir>) -> Listing {
   let (mut found, mut subdirs) = (Vec::new(), Vec::new());
   let start = Instant::now();
   let entries = match list_dir(&dir) {
@@ -480,6 +491,32 @@ mod tests {
     });
     assert_eq!(visited, 1);
     assert_eq!(count(root, &filter, &AtomicBool::new(true)), 1);
+  }
+
+  #[test]
+  fn stops_when_the_visitor_declines_while_listing_in_parallel() {
+    let root = tempfile::tempdir().unwrap();
+    for branch in 0..200 {
+      for dir in 0..3 {
+        touch(root.path(), &format!("b{branch}/d{dir}/a.jpg"));
+      }
+    }
+    let (root, filter) = (root.path().to_str().unwrap(), PathFilter::new(None, false, false));
+    for limit in [1, 5, 50, 300] {
+      let mut visited = 0;
+      walk(root, &filter, |_| {
+        visited += 1;
+        visited < limit
+      });
+      assert_eq!(visited, limit);
+    }
+  }
+
+  #[test]
+  #[should_panic(expected = "the listing failed")]
+  fn raises_a_listers_panic() {
+    let root = (String::new(), Arc::new(RealDir { path: PathBuf::new(), parent: None }));
+    list_dirs(root, |_| panic!("the listing failed"), |_| true);
   }
 
   #[test]
