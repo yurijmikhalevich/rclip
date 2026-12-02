@@ -1,6 +1,6 @@
 [package]
 name = "rclip"
-version = "5.0.0-rc.1"
+version = "5.0.0-rc.2"
 edition = "2024"
 rust-version = "1.100.1"
 description = "Semantic photo search for the command line"
