@@ -102,7 +102,7 @@ pub fn decode(data: &[u8], max_pixels: Option<u64>, _min_side: Option<u32>) -> R
       return Err(ImageError::decode("libheif returned an invalid image"));
     }
     let plane = std::slice::from_raw_parts(plane, stride * (rows - 1) + row);
-    let pixels = (0..rows).flat_map(|y| &plane[y * stride..][..row]).copied().collect();
+    let pixels = plane.chunks(stride).map(|line| &line[..row]).collect::<Vec<_>>().concat();
     Ok(RgbImage { width, height, pixels })
   }
 }
