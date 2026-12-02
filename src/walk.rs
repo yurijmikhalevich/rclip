@@ -4,6 +4,7 @@ use std::fs::{self, Metadata};
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::{bounded, unbounded};
 
@@ -170,20 +171,49 @@ struct RealDir {
   parent: Option<Arc<RealDir>>,
 }
 
-/// Listing is bound by the file system's latency rather than the CPU, so more listers than cores keep a network
-/// share busy; each waits on about three round trips per directory.
+/// Listing waits on a slow disk or network share rather than the CPU, so more listers than cores keep it busy.
 const LISTING_THREADS: usize = 16;
+
+/// A listing that returns its first entry later than this, on average, waits on a disk or network share: cached
+/// listings return it in tens of microseconds, and a Celeron NAS stays well under 1 ms, while a seek or network round
+/// trip takes milliseconds. Tests add listers from the start, so that they cover listing in parallel.
+const SLOW_LISTING: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_millis(1) };
 
 type Dir = (String, Arc<RealDir>);
 
-/// Lists directories on [`LISTING_THREADS`] threads and calls `visit` on the calling thread, in no particular order.
+/// Decides when the walk adds a lister. Cached directories are listed on one thread, since listing them in parallel
+/// gains little, and made a cached walk on ZFS twice as slow while burning six times the CPU.
+struct Listers {
+  slow: Duration,
+  count: usize,
+  /// The moving average of the time listings take to return their first entry, so that a rare slow listing of a
+  /// cached directory doesn't add a lister.
+  latency: Duration,
+}
+
+impl Listers {
+  fn new(slow: Duration) -> Self {
+    Listers { slow, count: 1, latency: Duration::ZERO }
+  }
+
+  /// Records a listing's time to its first entry, and tells whether to add a lister for the directories `waiting`.
+  fn add_after(&mut self, first_entry: Duration, waiting: bool) -> bool {
+    self.latency = (self.latency * 7 + first_entry) / 8;
+    let add = waiting && self.latency > self.slow && self.count < LISTING_THREADS;
+    self.count += usize::from(add);
+    add
+  }
+}
+
+/// Lists directories on up to [`LISTING_THREADS`] threads and calls `visit` on the calling thread, in no particular
+/// order.
 fn walk_paths(root: &str, filter: &PathFilter, mut visit: impl FnMut(Found) -> bool) {
   let real_root = RealDir { path: fs::canonicalize(root).unwrap_or_else(|_| root.into()), parent: None };
   let (dirs_tx, dirs_rx) = unbounded::<Dir>();
   // Bounded, so that the listers don't run ahead of a slow visitor and hold the whole tree in memory.
-  let (listings_tx, listings_rx) = bounded::<(Vec<Found>, Vec<Dir>)>(LISTING_THREADS);
+  let (listings_tx, listings_rx) = bounded::<(Vec<Found>, Vec<Dir>, Duration)>(LISTING_THREADS);
   std::thread::scope(|scope| {
-    for _ in 0..LISTING_THREADS {
+    let add_lister = || {
       let (dirs_rx, listings_tx) = (dirs_rx.clone(), listings_tx.clone());
       scope.spawn(move || {
         for (dir, real_dir) in dirs_rx {
@@ -192,15 +222,19 @@ fn walk_paths(root: &str, filter: &PathFilter, mut visit: impl FnMut(Found) -> b
           }
         }
       });
-    }
-    drop((dirs_rx, listings_tx));
+    };
+    add_lister();
+    let mut listers = Listers::new(SLOW_LISTING);
     dirs_tx.send((root.to_string(), Arc::new(real_root))).expect("the listers are running");
     let mut pending = 1;
     while pending > 0 {
-      let (found, subdirs) = listings_rx.recv().expect("the listers outlive pending directories");
+      let (found, subdirs, first_entry) = listings_rx.recv().expect("the listers outlive pending directories");
       pending = pending - 1 + subdirs.len();
       for subdir in subdirs {
         dirs_tx.send(subdir).expect("the listers are running");
+      }
+      if listers.add_after(first_entry, !dirs_tx.is_empty()) {
+        add_lister();
       }
       if !found.into_iter().all(&mut visit) {
         break;
@@ -211,14 +245,18 @@ fn walk_paths(root: &str, filter: &PathFilter, mut visit: impl FnMut(Found) -> b
   });
 }
 
-/// The images and issues found in `dir`, and the subdirectories to list next.
-fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir>) -> (Vec<Found>, Vec<Dir>) {
+/// The images and issues found in `dir`, the subdirectories to list next, and how long the listing took to return its
+/// first entry.
+fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir>) -> (Vec<Found>, Vec<Dir>, Duration) {
   let (mut found, mut subdirs) = (Vec::new(), Vec::new());
+  let start = Instant::now();
   let entries = match list_dir(&dir) {
     Ok(entries) => entries,
-    Err(error) => return (vec![Found::Issue(WalkIssue::UnreadableDir(dir, error))], subdirs),
+    Err(error) => return (vec![Found::Issue(WalkIssue::UnreadableDir(dir, error))], subdirs, start.elapsed()),
   };
+  let mut first_entry = None;
   for entry in entries {
+    first_entry.get_or_insert_with(|| start.elapsed());
     let entry = match entry {
       Ok(entry) => entry,
       // the rest of the listing is lost, so the directory's images are kept as they are
@@ -283,7 +321,7 @@ fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir
       found.push(Found::File { path, stamp });
     }
   }
-  (found, subdirs)
+  (found, subdirs, first_entry.unwrap_or_else(|| start.elapsed()))
 }
 
 fn join(dir: &str, name: &str) -> String {
@@ -415,6 +453,17 @@ mod tests {
     }
     expected.sort();
     assert_eq!(walked(root.path(), &PathFilter::new(None, false, false)), expected);
+  }
+
+  #[test]
+  fn adds_listers_only_while_listings_wait_on_a_disk_or_network() {
+    let (cached, slow) = (Duration::from_micros(50), Duration::from_millis(5));
+    let mut listers = Listers::new(Duration::from_millis(1));
+    // A rare slow listing among cached ones, such as when the scheduler preempts a lister, adds none.
+    assert!(!listers.add_after(Duration::from_millis(4), true));
+    assert!((0..100).all(|_| !listers.add_after(cached, true)));
+    assert!((0..100).all(|_| !listers.add_after(slow, false)));
+    assert_eq!((0..100).filter(|_| listers.add_after(slow, true)).count(), LISTING_THREADS - 1);
   }
 
   #[test]
