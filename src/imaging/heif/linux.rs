@@ -58,9 +58,6 @@ impl Drop for Owned {
 }
 
 pub fn decode(data: &[u8], max_pixels: Option<u64>, _min_side: Option<u32>) -> Result<RgbImage, ImageError> {
-  if crate::snap::is_snap() {
-    return Err(ImageError::NoHeifCodec("the snap can't decode HEIF images".into()));
-  }
   static LIBHEIF: OnceLock<Result<Libheif, String>> = OnceLock::new();
   let heif = LIBHEIF.get_or_init(load).as_ref().map_err(|reason| ImageError::NoHeifCodec(reason.clone()))?;
   // SAFETY: each call follows libheif's C API, and every object is freed by its guard after its last use.
@@ -93,15 +90,16 @@ pub fn decode(data: &[u8], max_pixels: Option<u64>, _min_side: Option<u32>) -> R
     let height = (heif.image_get_height)(image.0, CHANNEL_INTERLEAVED);
     let mut stride: c_int = 0;
     let plane = (heif.image_get_plane_readonly)(image.0, CHANNEL_INTERLEAVED, &mut stride);
-    let (Ok(width), Ok(height), Ok(stride)) = (u32::try_from(width), u32::try_from(height), usize::try_from(stride))
+    let (Ok(width @ 1..), Ok(height @ 1..), Ok(stride)) =
+      (u32::try_from(width), u32::try_from(height), usize::try_from(stride))
     else {
       return Err(ImageError::decode("libheif returned an invalid image"));
     };
-    let (row, rows) = (width as usize * 3, height as usize);
-    if plane.is_null() || row == 0 || rows == 0 || stride < row {
+    let row = width as usize * 3;
+    if plane.is_null() || stride < row {
       return Err(ImageError::decode("libheif returned an invalid image"));
     }
-    let plane = std::slice::from_raw_parts(plane, stride * (rows - 1) + row);
+    let plane = std::slice::from_raw_parts(plane, stride * (height as usize - 1) + row);
     let pixels = plane.chunks(stride).map(|line| &line[..row]).collect::<Vec<_>>().concat();
     Ok(RgbImage { width, height, pixels })
   }
@@ -122,6 +120,9 @@ impl Libheif {
 }
 
 fn load() -> Result<Libheif, String> {
+  if crate::snap::is_snap() {
+    return Err("the snap can't decode HEIF images".into());
+  }
   // SAFETY: loading libheif runs only its initializers.
   let library = unsafe { libc::dlopen(c"libheif.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
   if library.is_null() {

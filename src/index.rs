@@ -90,7 +90,7 @@ pub fn ensure_index(
     progress: &progress,
     seen: HashSet::new(),
     unreadable_dirs: Vec::new(),
-    missing_codecs: HashSet::new(),
+    reported_missing_codec: false,
     scanned: 0,
   };
   let result = indexer.run(encoder, filter, directory);
@@ -109,8 +109,8 @@ struct Indexer<'a> {
   seen: HashSet<String>,
   /// Directories that could not be listed and entries that could not be inspected; their images keep their state.
   unreadable_dirs: Vec<String>,
-  /// Why the HEIC images skipped in this run couldn't be decoded, each reported once.
-  missing_codecs: HashSet<String>,
+  /// Whether this run has reported why it skips HEIC images, which every platform reports with one reason.
+  reported_missing_codec: bool,
   scanned: u64,
 }
 
@@ -241,7 +241,8 @@ impl Indexer<'_> {
               batch.images.push((entry, hash));
             }
             Err(ImageError::NoHeifCodec(reason)) => {
-              if self.missing_codecs.insert(reason.clone()) {
+              if !self.reported_missing_codec {
+                self.reported_missing_codec = true;
                 self.warn(format!("skipping HEIC images: {reason}"));
               }
             }
