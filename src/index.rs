@@ -161,10 +161,13 @@ impl Indexer<'_> {
 
     stop.store(true, Ordering::Relaxed);
     drop((entries_rx, jobs_tx, loaded_rx));
-    for thread in loaders.into_iter().chain([walker, counter]) {
+    let walked = walker.join();
+    for thread in loaders.into_iter().chain([counter]) {
       thread.join().ok();
     }
     self.db.commit()?;
+    // A walk that panicked missed images, which must not be marked as deleted.
+    walked.map_err(|_| anyhow::anyhow!("listing the directory failed"))?;
     result
   }
 
