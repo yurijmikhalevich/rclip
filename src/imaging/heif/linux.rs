@@ -99,8 +99,9 @@ pub fn decode(data: &[u8], max_pixels: Option<u64>, _min_side: Option<u32>) -> R
     if plane.is_null() || stride < row {
       return Err(ImageError::decode("libheif returned an invalid image"));
     }
-    let plane = std::slice::from_raw_parts(plane, stride * (height as usize - 1) + row);
-    let pixels = plane.chunks(stride).map(|line| &line[..row]).collect::<Vec<_>>().concat();
+    // Each slice stops at the row's last pixel, because libheif leaves the padding after it uninitialized.
+    let rows = (0..height as usize).map(|y| std::slice::from_raw_parts(plane.add(y * stride), row));
+    let pixels = rows.collect::<Vec<_>>().concat();
     Ok(RgbImage { width, height, pixels })
   }
 }
