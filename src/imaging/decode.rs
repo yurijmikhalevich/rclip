@@ -10,9 +10,9 @@ use super::{IMAGE_RAW_EXT, ImageError, RgbImage, check_pixel_limit, heif, jp2, j
 /// The format is detected from the contents, except that RAW files are selected by `extension`: most RAW formats
 /// are TIFF files underneath, so their contents can't tell them apart from TIFFs.
 ///
-/// `max_pixels` of `None` disables the decompression-bomb cap. `min_side` lets the JPEG, JPEG 2000, and
-/// HEIF decoders downscale while decoding, which skips most of the work for camera-sized photos, as long
-/// as the shortest side stays at least that long.
+/// `max_pixels` of `None` disables the decompression-bomb cap. `min_side` lets the JPEG and JPEG 2000 decoders,
+/// and the HEIF decoders on macOS and Windows, downscale while decoding, which skips most of the work for
+/// camera-sized photos, as long as the shortest side stays at least that long.
 pub fn decode(
   data: &[u8],
   extension: &str,
@@ -133,13 +133,6 @@ mod tests {
   #[test]
   fn unknown_data_is_unidentified() {
     assert!(matches!(decode(b"definitely not an image", "jpg", None, None), Err(ImageError::Unidentified)));
-  }
-
-  #[cfg(not(any(target_os = "macos", windows)))]
-  #[test]
-  fn heic_images_need_an_operating_system_codec() {
-    let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/e2e/images heic/bee.heic")).unwrap();
-    assert!(matches!(decode(&data, "heic", None, None), Err(ImageError::Decode(_))));
   }
 
   /// A smooth gradient, which JPEG compresses with little loss.

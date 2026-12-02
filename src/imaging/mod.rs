@@ -65,6 +65,8 @@ pub enum ImageError {
   Unidentified,
   #[error("{0}")]
   Decode(String),
+  #[error("{0}")]
+  NoHeifCodec(String),
 }
 
 impl ImageError {
