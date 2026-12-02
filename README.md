@@ -272,7 +272,7 @@ cargo build --release
 ./target/release/rclip "search query"
 ```
 
-The build downloads a prebuilt ONNX Runtime and compiles libjpeg-turbo, SQLite, zlib, and [LibRaw](vendor/README.md), which is a git submodule, from source. The prebuilt ONNX Runtime needs a CPU with AVX2 on x86-64. To run on older CPUs, build it from source with `scripts/build_onnxruntime.sh <directory>` on Linux, which also needs [Ninja](https://ninja-build.org/) (`sudo apt install ninja-build` on Debian and Ubuntu) and takes about half an hour. Then build rclip with `ORT_LIB_LOCATION=<directory> cargo build --release --features webgpu`; the feature links the WebGPU execution provider of that ONNX Runtime, which indexes on the GPU. Run the tests with `cargo test --release`, adding `--features webgpu` when building with that ONNX Runtime; the end-to-end tests download the model on their first run.
+The build downloads a prebuilt ONNX Runtime and compiles libjpeg-turbo, SQLite, zlib, and [LibRaw](vendor/README.md), which is a git submodule, from source. The prebuilt ONNX Runtime needs a CPU with AVX2 on x86-64. To run on older CPUs, build it from source with `scripts/build_onnxruntime.sh <directory>` on Linux, which also needs [Ninja](https://ninja-build.org/) (`sudo apt install ninja-build` on Debian and Ubuntu) and takes about half an hour. Then build rclip with `ORT_LIB_LOCATION=<directory> cargo build --release --features webgpu`; the feature links the WebGPU execution provider of that ONNX Runtime, which indexes on the GPU. Run the tests with `cargo test --release`, with the same `ORT_LIB_LOCATION` and `--features webgpu` when building with that ONNX Runtime; the end-to-end tests download the model on their first run.
 
 ## Distribution compliance
 
