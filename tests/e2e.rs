@@ -203,7 +203,7 @@ fn search_heic() {
   let names: Vec<_> = results.iter().map(|(path, _)| path.trim_start_matches("<test_images_dir>")).collect();
   assert_eq!(names, ["bee.heic", "bee.jpg"], "{indexing}");
   // macOS versions decode HEIC slightly differently: in CI, macOS 26 scores it 0.002 lower than macOS 27
-  assert!((results[0].1 - 0.272).abs() <= 0.003 && (results[1].1 - 0.262).abs() <= 0.002, "{output}");
+  assert!((results[0].1 - 0.271).abs() <= 0.003 && (results[1].1 - 0.259).abs() <= 0.002, "{output}");
 }
 
 #[test]

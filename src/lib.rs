@@ -12,4 +12,5 @@ pub mod search;
 pub mod snap;
 pub mod terminal;
 pub mod tui;
+pub mod vector;
 pub mod walk;

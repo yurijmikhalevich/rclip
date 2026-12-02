@@ -275,8 +275,7 @@ impl Indexer<'_> {
 
   fn store(&mut self, images: &[(FileEntry, String)], embeddings: &[f32]) -> Result<()> {
     for ((entry, hash), embedding) in images.iter().zip(embeddings.as_chunks::<VECTOR_SIZE>().0) {
-      let vector: Vec<u8> = embedding.iter().flat_map(|value| value.to_le_bytes()).collect();
-      self.upsert(entry, hash, &vector)?;
+      self.upsert(entry, hash, &crate::vector::encode(embedding))?;
     }
     Ok(())
   }
@@ -570,11 +569,12 @@ mod tests {
     }
 
     /// The first value of the vector stored for an image.
-    fn vector(&self, name: &str) -> f32 {
+    fn vector(&self, name: &str) -> f64 {
       let path = self.path(name);
-      let visit = |vectors: &mut Vec<f32>, filepath: &str, vector: &[u8]| {
+      let first = crate::vector::Query::new(&[&[1.0][..], &[0.0; VECTOR_SIZE - 1]].concat());
+      let visit = |vectors: &mut Vec<f64>, filepath: &str, vector: &[u8]| {
         if filepath == path {
-          vectors.push(f32::from_le_bytes(vector[..4].try_into().unwrap()));
+          vectors.push(first.score(vector));
         }
         Ok(())
       };
