@@ -1,0 +1,201 @@
+# Queries for the wide-photos benchmark: a query, the Open Images ID of the photo it describes, and whether the
+# described thing is near the photo's edge or in its center. The queries were written and the photos selected with
+# Claude Code (Claude Opus 5.5).
+#
+# The image IDs are a selection from Open Images V7 by Google LLC
+# (https://storage.googleapis.com/openimages/web/index.html), licensed under CC BY 4.0
+# (https://creativecommons.org/licenses/by/4.0/).
+motorbike rider beside a vintage yellow car	96e4b779894a7bee	edge
+guitars next to a drum kit in a bedroom	e5535a2cf65c6f2b	edge
+red running shoes with black leggings	36fff9dc1c7787a0	edge
+wine bottle on a restaurant table with roses	8f41e2682ea0255f	edge
+shopper with a red trolley at a ham counter	1e31049b92896373	edge
+vintage motorcycle next to a classic car in a museum	56cdf363ec48b438	edge
+American Airlines plane seen from an airport terminal	b541d6c113e13170	edge
+almonds next to chocolates in wooden boxes	6be461921a2b69f1	edge
+violinist playing beside a double bass	ab5671e8a5e8979d	edge
+butter next to a pecan pie	6db95897c0862708	edge
+oysters with a dish of chili dipping sauce	12bee8dae3df5cad	edge
+orange hatchback parked next to a caravan	e31449d499ef091b	edge
+green portable toilets behind a classic car	125622a2508e3b1d	edge
+bearded man with a walking cane	fc3b7f8cd0ef1da3	edge
+birthday cake with lit candles	b431c3a858857fed	edge
+home plate umpire crouching behind the catcher	a2dd36ed4ad2ffe2	edge
+red paper lantern in a bowling alley	8195d93655dd5907	edge
+fire extinguisher next to a red race car	91138dcb6f7bed4b	edge
+floorball goal net	7800a47ab0f62d35	edge
+kayak paddle next to swimming sea lions	3c14ead402149b8d	edge
+photographer with a tripod under a rock overhang	8ad1d06298503bcb	edge
+white scooter parked outside a shop	bf96475a7122e629	edge
+canoe polo player splashing near a colorful ball	4f6d8f6b4d8e7c90	edge
+carrots next to a hamburger steak with fried egg	06475bc420ee8c97	edge
+CD shelf next to a BMX bike	d2c3cebf153a1de9	edge
+iced milk tea next to a rice bowl	cd242bc6196ea156	edge
+crushed car in a monster truck arena	0217ef254d8bf5cd	edge
+lime next to sliced zucchini	c50b5e3b5907dbde	edge
+white baby crib in a nursery	1f2fa43cd79182ba	edge
+woman holding a purple clutch purse	c7a79f9e87286930	edge
+outfielder raising his glove to catch a ball	d1c01a582bcefb27	edge
+hockey goalie crouching in the net	0ad7bad30cd432df	edge
+yellow hand towel on a towel ring	bafecb74232402fe	edge
+kayaker in whitewater below a waterfall	b5c6cb09b75b1e20	edge
+man leaning on a white Range Rover	3780423895d00663	edge
+clarinet player in a street band	d9d6b1343c21855a	edge
+baseball umpire behind the catcher	a0da01a93a6f51bf	edge
+toilet in a mint green glass bathroom	7c2825a3d8e0ed29	edge
+elephant head on a kids room wall	28c9331905cb8c5b	edge
+photographer crouching at a bike race	ccfd38dcbe6838fd	edge
+bare feet wading in a shallow stream	76a4ee349b7a53eb	edge
+windsurfing banner behind a woman in a wetsuit	1ea67bf7a689c499	edge
+chef presenting a plate of mussels	44525445d18bc4e9	edge
+fountain pen next to a ballpoint pen	35fcf9593f2db78e	edge
+man in an orange hi-vis vest in a car park	76220574af6effb7	edge
+small sailboat near a passenger ferry	c7f0fbe996ba40ff	edge
+glass of beer next to a charcuterie board	58edc439809229e6	edge
+man with a microphone giving a presentation	33969a398effdb29	edge
+burger and fries in a busy restaurant	3956c6659dd2ee95	edge
+kiwi and lemon next to jars of pickles	d0ac2231cb048520	edge
+electric car charging station at an auto show	7e03960e3a8de1b7	edge
+wooden picnic table at a forest campsite	d0bec8f59c528499	edge
+microphone on a stand next to a computer desk	00a36f96e31731c4	edge
+cat reaching up at a foot in a flip-flop	02fcc80210b7cd5b	edge
+toy red sports car on top of a fridge	04f2044207c1bff1	edge
+plated dish in front of a chef	106c8de22ed8d1d4	edge
+fried rice on a teppanyaki grill	1a5c7683dcc9ab4d	edge
+upright bass player in a cafe band	200907829e4fbe95	edge
+glass of beer next to a pot of sliced beef	20d46de74f618aef	edge
+street hockey goalie with yellow pads	3d60606f0afbcfe1	edge
+hand feeding a banana to a monkey	50c7b63d8e6fa9ba	edge
+yellow ball with a red star at a car show	56de259278c20a4c	edge
+small porcelain clock next to a teacup	6bcfd656708d25e2	edge
+display placard in front of a white race car	75ac96467abd37b7	edge
+bowling pin on a bookshelf	93641625fc063e6c	edge
+drawing of an elephant wearing a top hat	997727e03bee16e1	edge
+bowling alley ball return machine	9d2952737fde3523	edge
+vendor with a pushcart beside a roadside shack	9f352072f3069833	edge
+floral still life painting on a gallery wall	c908e2f491cff5ed	edge
+green glass vase next to an old typewriter	ce0da9a64f189407	edge
+sausages with a small pot of dip	d9dbc4893a7e9b93	edge
+kitten next to a sisal scratching post	e3203c62165e8821	edge
+horse jumping over a red and white pole	e990dc4d8efe963c	edge
+umpire behind a catcher in a red helmet	f0a1518a5c6c9c74	edge
+referee in a striped shirt at a lacrosse game	f7c3b388c20e0457	edge
+small pine tree growing on a rocky cliff	977ce16324a5e768	center
+Bernese mountain dog walking down stone steps	753b73876af4f9b2	center
+GoPro in a waterproof case	9151418a44240085	center
+lacrosse player in a red jersey	a7aa9768e5b4e053	center
+dog asleep in a wicker basket	495b0bd632ca8b02	center
+red and white speedboat on a trailer	b763d842aca3b3d6	center
+copper pans on a kitchen stove	72bc8f6d49920cf9	center
+person climbing a big boulder	2f397172618d0eaf	center
+two mountain bikers on a forest trail	31c1e34fcaf9d09e	center
+back of a battery backup with power outlets	b21909f8638b45ac	center
+clownfish in a purple sea anemone	e9e58337900d17ea	center
+skier in a black jacket and orange goggles	c792c04f4ba33ad1	center
+racer on a sport motorcycle on a track	ed39ece290eabd5d	center
+workers in hi-vis jackets in a trench	96f72763695b00e8	center
+baseball batter in a purple jersey	c03ea14ef2039f6e	center
+deer with antlers eating leafy branches	63283b1f84fb759e	center
+orange moth on a green leaf	fb781b02744d1982	center
+two men among steel tanks in a brewery	c122f2b14a4c2854	center
+rafting through whitewater rapids	dbecb4a0b70fb12f	center
+sepia portrait of a bearded man in profile	6a42deca2e883911	center
+rooster and hens in the grass	e74990a1ca28e590	center
+chariot pulled by white horses in an arena	bb9ff06441cbac74	center
+man pulling a rope on a boat at sea	5c7c02ea2b523938	center
+gymnast in red holding an L-sit on rings	c518b109369ccfe0	center
+scuba divers training in a swimming pool	ab2e7e9f381c784c	center
+barber cutting a man's hair	4397d46eb4a7004a	center
+black sports car parked by a roller door	8d98f534c2934902	center
+avocados hanging on a tree	2699aeff9eb68538	center
+woman with long red hair and bangs	ad12eb32ec519126	center
+cup of coffee topped with whipped cream	0173241beb1633e9	center
+baseball outfielder standing on the grass	81b29d365478db62	center
+sloth clinging to a tree trunk	093e079fa192fe0f	center
+tiny turtles in people's hands	0ebc7fb1d0cbf1a7	center
+ancient painted pottery in a museum	bb6276dbd6c3ffc9	center
+sailboats with crew on a lake	c18094713c02f1ab	center
+green hatchback in a parking lot	2956bcbedfc167b6	center
+roller derby game in a rink	a8feca346e12cda2	center
+yellow house with a wooden gate	1fc6d80f8cb3494a	center
+two monkeys sitting on a branch	edb41cfe8a0fa93b	center
+man loading gear into a red kayak	38166c1996e40c1a	center
+corn on the cob on a plate	5b2b54c210352d74	center
+vulture soaring in a clear sky	52b513652d11316f	center
+seagulls squabbling over food in the water	7499c964889f60ad	center
+woman in a pink top at a flea market	9520a3996fd18cef	center
+scuba diver in a black drysuit	b47e04fb534b0a4d	center
+single yellow mustard flower above a field	403ba8a9dde22079	center
+white rose with dark leaves	909a9f8b4ae98b90	center
+cracked tomatoes in a white bowl	09b616a35758e42c	center
+shrimp cocktail in a margarita glass	57f08cec2af4beb8	center
+model in a shiny black peplum dress	2bd02ea46571d28b	center
+tuna maki sushi rolls on a plate	41285f4e4f41f207	center
+white rabbit sitting on a blue blanket	343ef0876846524a	center
+man at a sound mixing desk in a dark room	4c588c4363fdd685	center
+red hatchback in an empty parking lot	60c0de212873c9cc	center
+flat-screen TV showing Earth on a yellow stand	6e2ea48a2474adf1	center
+Happy Birthday sheet cake with blue writing	d580089e29322da4	center
+pen sketch of a man carrying boxes	ab9087d523c46d1e	center
+wedding cake with a bride and groom topper	23a269f8daf8c264	center
+honeycomb blind on a door window	c89d9010b8b2656e	center
+Roman mosaic of a seated figure	af4596cc8f3c70c6	center
+steak on a charcoal grill	d69771a6f3fdfddc	center
+Jeep tire on a muddy dirt road	f781f392d02a7049	center
+blender full of smoothie	f1afdb66db749d5e	center
+pickup truck with four KC lights on the grille	b670a69c92225174	center
+boat photo on a scooter license plate	d9d5fcc6f3758b25	center
+man rowing a single scull in red	8ea0e36018513b71	center
+jar of homemade yogurt	44b466b72abe641b	center
+roast turkey in a roasting pan	d9273a64e138212a	center
+ladybug on a blade of grass	b7a57b5acaced15c	center
+watermelon carved like the Death Star	dbccdad432960952	center
+hurdler in a red Wales vest	4965f1230e388431	center
+puffin resting on a rock	b6495bea7c15e256	center
+woman with striped scarf holding a tennis racket	2e08a3701ae74310	center
+purple clover blossom	7757c84ba1e69450	center
+woman hugging a cream poodle	6bf820edaaec0a84	center
+rusty water tower above autumn trees	cfa2f9a0cb8d6a3a	center
+man lounging in an orange hammock	6ba2099ee5f5a85f	center
+man climbing a ladder to a deck	49567019a665a27b	center
+male dancer lifting ballerina in pink tutu	413efa730729c8f7	center
+bikepacker pushing a loaded bike up a trail	506b1b6af8c05ed1	center
+fresh trout on a cutting board	1d984cd95a807418	center
+hyena carrying food in its mouth	915be476f51dbc89	center
+black convertible at a mountain overlook	bb34dd97cb8e3463	center
+raspberry trifle in a glass bowl	2aafa692df314b22	center
+building an earthbag dome	4389c1833d5354d9	center
+Ludwig bass drum with gold letters	8a6a5e76994f41ca	center
+woman in red dress singing with acoustic guitar	d8241d4c97b7bdc7	center
+vintage cream sedan by a hedge	ec1ca79bfabf2ecd	center
+cross-country skiers posing in the snow	c4047ac98ed729d7	center
+moose in the woods at night	eb4b4c7d7b33d0fe	center
+tonkatsu with shredded cabbage	7ae34acf992f4ade	center
+dumplings in a steamer basket	27030c86aadcd277	center
+bonsai tree in a brass pot	addf1d14f02c0430	center
+bouquet with pink lily and red gerbera	da5ae941134649a8	center
+packaged watermelon chunks	ad019ebfc55f6a3d	center
+red and black beetles on a leaf	1782dce735b551c4	center
+Mini concept car front view	240fba52ee2bad54	center
+fallen chain-link fence in demolition rubble	d356ceb03e37dff0	center
+skateboarder airborne against blue sky	c393e88f5d3914e1	center
+two lynx in the grass	310e4ec1d1a8162c	center
+cream Porsche at an autocross with cones	26d80ee3c2244fc2	center
+donkey with a halter in a field	4495749523ee5325	center
+mint plant in a pot	e804773bc28294c5	center
+crab with purple claws in mud	2053840a89d2d6a9	center
+wading bird with red legs calling on a rock	eae909aaf33217a4	center
+two people dangling from ropes on a cliff	9e8a9a415ab79a3d	center
+hedgehog on the grass	1a26752c2e4b1e7e	center
+glass of red juice with ice	6fbc572f1187af55	center
+space shuttle on the launch pad	866535917995ad7b	center
+purple violet flower	79c9097ecdd20700	center
+leaf monkey holding an orange baby	943435e18fe3e5e3	center
+grey BMW on a race track video game	4674dfd60640b505	center
+wedge of parmesan on a plate	f192765712aa3ac7	center
+glitter nail polish bottles and manicure	8c8d4b8836f573e4	center
+black caterpillar with yellow spots	9be58c669eea4444	center
+garden gnomes climbing a tree statue	7b6e5b0bb4aaa8ae	center
+piping plover on wet sand	7f4b7c81caa07940	center
+small glass bottle on black background	202487fc0ba87722	center
+silver Porsche Panamera speeding by	b01a8f29b6e35e15	center
