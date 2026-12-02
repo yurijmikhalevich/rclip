@@ -1,9 +1,13 @@
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::{self, Metadata};
+use std::panic::AssertUnwindSafe;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use crossbeam_channel::{bounded, unbounded};
 
 use crate::imaging::{IMAGE_EXT, IMAGE_RAW_EXT};
 
@@ -93,7 +97,7 @@ pub enum WalkIssue {
   NonUtf8(PathBuf),
 }
 
-/// Walks `root` depth-first and calls `visit` for every image file that passes `filter`, until
+/// Walks `root` and calls `visit` for every image file that passes `filter`, until
 /// `visit` returns `false`. Symlinks are followed, with cycle protection for symlinked directories.
 pub fn walk(root: &str, filter: &PathFilter, mut visit: impl FnMut(Result<FileEntry, WalkIssue>) -> bool) {
   walk_paths(root, filter, |found| {
@@ -165,98 +169,170 @@ fn list_dir(dir: &str) -> std::io::Result<impl Iterator<Item = std::io::Result<L
 /// The real path of a directory being walked, linked to the directory it was reached from.
 struct RealDir {
   path: PathBuf,
-  parent: Option<Rc<RealDir>>,
+  parent: Option<Arc<RealDir>>,
 }
 
-fn walk_paths(root: &str, filter: &PathFilter, mut visit: impl FnMut(Found) -> bool) {
+/// Listing waits on a slow disk or network share rather than the CPU, so more listers than cores keep it busy.
+const LISTING_THREADS: usize = 16;
+
+/// A listing that returns its first entry later than this, on average, waits on a disk or network share: cached
+/// listings return it in tens of microseconds, and on a Celeron NAS mostly within 0.7 ms, while a seek or network round
+/// trip takes milliseconds. In tests, any directories waiting add a lister, so that tests cover listing in parallel.
+const SLOW_LISTING: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_millis(1) };
+
+type Dir = (String, Arc<RealDir>);
+
+/// The images and issues found in a directory, the subdirectories to list next, and how long the listing took to
+/// return its first entry.
+type Listing = (Vec<Found>, Vec<Dir>, Duration);
+
+/// Decides when the walk adds a lister. Cached directories are listed on one thread, since listing them in parallel
+/// gains little, and made a cached walk on ZFS twice as slow while burning six times the CPU.
+struct Listers {
+  slow: Duration,
+  count: usize,
+  /// The moving average of the time listings take to return their first entry, so that a rare slow listing of a
+  /// cached directory doesn't add a lister.
+  latency: Duration,
+}
+
+impl Listers {
+  fn new(slow: Duration) -> Self {
+    Listers { slow, count: 1, latency: Duration::ZERO }
+  }
+
+  /// Records a listing's time to its first entry, and tells whether to add a lister for the directories `waiting`.
+  fn add_after(&mut self, first_entry: Duration, waiting: bool) -> bool {
+    self.latency = (self.latency * 7 + first_entry) / 8;
+    let add = waiting && self.latency > self.slow && self.count < LISTING_THREADS;
+    self.count += usize::from(add);
+    add
+  }
+}
+
+/// Lists directories on up to [`LISTING_THREADS`] threads and calls `visit` on the calling thread, in no particular
+/// order.
+fn walk_paths(root: &str, filter: &PathFilter, visit: impl FnMut(Found) -> bool) {
   let real_root = RealDir { path: fs::canonicalize(root).unwrap_or_else(|_| root.into()), parent: None };
-  let mut stack = vec![(root.to_string(), Rc::new(real_root))];
-  while let Some((dir, real_dir)) = stack.pop() {
-    let entries = match list_dir(&dir) {
-      Ok(entries) => entries,
-      Err(error) => {
-        if !visit(Found::Issue(WalkIssue::UnreadableDir(dir, error))) {
-          return;
+  list_dirs((root.to_string(), Arc::new(real_root)), |(dir, real_dir)| scan_dir(root, filter, dir, &real_dir), visit);
+}
+
+/// Lists `root` and the subdirectories `scan` finds, and re-raises a panic in `scan` on the calling thread.
+fn list_dirs(root: Dir, scan: impl Fn(Dir) -> Listing + Sync, mut visit: impl FnMut(Found) -> bool) {
+  let (dirs_tx, dirs_rx) = unbounded::<Dir>();
+  // Bounded, so that the listers don't run ahead of a slow visitor and hold the whole tree in memory.
+  let (listings_tx, listings_rx) = bounded::<std::thread::Result<Listing>>(LISTING_THREADS);
+  std::thread::scope(|scope| {
+    let add_lister = || {
+      let (dirs_rx, listings_tx, scan) = (dirs_rx.clone(), listings_tx.clone(), &scan);
+      scope.spawn(move || {
+        for dir in dirs_rx {
+          // A panicking lister can't close the channel, which the walk holds a sender of, so it sends the panic.
+          if listings_tx.send(std::panic::catch_unwind(AssertUnwindSafe(|| scan(dir)))).is_err() {
+            break;
+          }
         }
+      });
+    };
+    add_lister();
+    let mut listers = Listers::new(SLOW_LISTING);
+    dirs_tx.send(root).expect("the walk holds a receiver");
+    let mut pending = 1;
+    while pending > 0 {
+      let listing = listings_rx.recv().expect("the walk holds a sender");
+      let (found, subdirs, first_entry) = listing.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+      pending = pending - 1 + subdirs.len();
+      for subdir in subdirs {
+        dirs_tx.send(subdir).expect("the walk holds a receiver");
+      }
+      if listers.add_after(first_entry, !dirs_tx.is_empty()) {
+        add_lister();
+      }
+      if !found.into_iter().all(&mut visit) {
+        break;
+      }
+    }
+    // Closing both channels stops each lister after at most one more directory. Moving them into this closure also
+    // closes them when it panics; otherwise the scope would wait forever for the listers.
+    drop((dirs_tx, listings_rx));
+  });
+}
+
+fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir>) -> Listing {
+  let (mut found, mut subdirs) = (Vec::new(), Vec::new());
+  let start = Instant::now();
+  let entries = match list_dir(&dir) {
+    Ok(entries) => entries,
+    Err(error) => return (vec![Found::Issue(WalkIssue::UnreadableDir(dir, error))], subdirs, start.elapsed()),
+  };
+  let mut first_entry = None;
+  for entry in entries {
+    first_entry.get_or_insert_with(|| start.elapsed());
+    let entry = match entry {
+      Ok(entry) => entry,
+      // the rest of the listing is lost, so the directory's images are kept as they are
+      Err(error) => {
+        found.push(Found::Issue(WalkIssue::UnreadableDir(dir, error)));
+        break;
+      }
+    };
+    let Some(name) = entry.name.to_str() else {
+      found.push(Found::Issue(WalkIssue::NonUtf8(Path::new(&dir).join(&entry.name))));
+      continue;
+    };
+    if filter.is_hidden(name) {
+      continue;
+    }
+    let path = join(&dir, name);
+    let kind = match entry.kind {
+      Ok(kind) => kind,
+      Err(error) => {
+        found.push(Found::Issue(WalkIssue::UnreadableDir(path, error)));
         continue;
       }
     };
-    for entry in entries {
-      let entry = match entry {
-        Ok(entry) => entry,
-        // the rest of the listing is lost, so the directory's images are kept as they are
-        Err(error) => {
-          if !visit(Found::Issue(WalkIssue::UnreadableDir(dir, error))) {
-            return;
-          }
-          break;
+    let is_symlink = matches!(kind, Kind::Symlink);
+    let (is_dir, stamp) = if is_symlink {
+      match fs::metadata(&path) {
+        Ok(metadata) => {
+          (metadata.is_dir(), metadata.is_file().then(|| (modified_at(&metadata), metadata.len() as i64)))
         }
-      };
-      let Some(name) = entry.name.to_str() else {
-        if !visit(Found::Issue(WalkIssue::NonUtf8(Path::new(&dir).join(&entry.name)))) {
-          return;
-        }
-        continue;
-      };
-      if filter.is_hidden(name) {
-        continue;
-      }
-      let path = join(&dir, name);
-      let kind = match entry.kind {
-        Ok(kind) => kind,
+        // a dangling symlink
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
         Err(error) => {
-          if !visit(Found::Issue(WalkIssue::UnreadableDir(path, error))) {
-            return;
-          }
+          found.push(Found::Issue(WalkIssue::UnreadableDir(path, error)));
           continue;
         }
-      };
-      let is_symlink = matches!(kind, Kind::Symlink);
-      let (is_dir, stamp) = if is_symlink {
-        match fs::metadata(&path) {
-          Ok(metadata) => {
-            (metadata.is_dir(), metadata.is_file().then(|| (modified_at(&metadata), metadata.len() as i64)))
-          }
-          // a dangling symlink
-          Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+      }
+    } else {
+      (matches!(kind, Kind::Dir), entry.stamp)
+    };
+    if is_dir {
+      if filter.is_excluded_dir(relative_path(&path, root)) {
+        continue;
+      }
+      let real_path = if is_symlink {
+        match fs::canonicalize(&path) {
+          Ok(target) => target,
           Err(error) => {
-            if !visit(Found::Issue(WalkIssue::UnreadableDir(path, error))) {
-              return;
-            }
+            found.push(Found::Issue(WalkIssue::UnreadableDir(path, error)));
             continue;
           }
         }
       } else {
-        (matches!(kind, Kind::Dir), entry.stamp)
+        real_dir.path.join(name)
       };
-      if is_dir {
-        if filter.is_excluded_dir(relative_path(&path, root)) {
-          continue;
-        }
-        let real_path = if is_symlink {
-          match fs::canonicalize(&path) {
-            Ok(target) => target,
-            Err(error) => {
-              if !visit(Found::Issue(WalkIssue::UnreadableDir(path, error))) {
-                return;
-              }
-              continue;
-            }
-          }
-        } else {
-          real_dir.path.join(name)
-        };
-        // A symlink back to a directory on its own branch would repeat forever; other aliases are walked, so each of
-        // their paths stays indexed.
-        if std::iter::successors(Some(&real_dir), |dir| dir.parent.as_ref()).any(|dir| dir.path == real_path) {
-          continue;
-        }
-        stack.push((path, Rc::new(RealDir { path: real_path, parent: Some(Rc::clone(&real_dir)) })));
-      } else if filter.is_image_name(name) && !visit(Found::File { path, stamp }) {
-        return;
+      // A symlink back to a directory on its own branch would repeat forever; other aliases are walked, so each of
+      // their paths stays indexed.
+      if std::iter::successors(Some(real_dir), |dir| dir.parent.as_ref()).any(|dir| dir.path == real_path) {
+        continue;
       }
+      subdirs.push((path, Arc::new(RealDir { path: real_path, parent: Some(Arc::clone(real_dir)) })));
+    } else if filter.is_image_name(name) {
+      found.push(Found::File { path, stamp });
     }
   }
+  (found, subdirs, first_entry.unwrap_or_else(|| start.elapsed()))
 }
 
 fn join(dir: &str, name: &str) -> String {
@@ -372,6 +448,36 @@ mod tests {
   }
 
   #[test]
+  fn finds_every_image_in_a_tree_wider_and_deeper_than_the_listers() {
+    let root = tempfile::tempdir().unwrap();
+    let mut expected = Vec::new();
+    for branch in 0..LISTING_THREADS * 2 {
+      let mut dir = format!("b{branch}");
+      for depth in 0..4 {
+        for image in 0..3 {
+          let path = format!("{dir}/{image}.jpg");
+          touch(root.path(), &path);
+          expected.push(path);
+        }
+        dir = format!("{dir}/d{depth}");
+      }
+    }
+    expected.sort();
+    assert_eq!(walked(root.path(), &PathFilter::new(None, false, false)), expected);
+  }
+
+  #[test]
+  fn adds_listers_only_while_listings_wait_on_a_disk_or_network() {
+    let (cached, slow) = (Duration::from_micros(50), Duration::from_millis(5));
+    let mut listers = Listers::new(Duration::from_millis(1));
+    // A rare slow listing among cached ones, such as when the scheduler preempts a lister, adds none.
+    assert!(!listers.add_after(Duration::from_millis(4), true));
+    assert!((0..100).all(|_| !listers.add_after(cached, true)));
+    assert!((0..100).all(|_| !listers.add_after(slow, false)));
+    assert_eq!((0..100).filter(|_| listers.add_after(slow, true)).count(), LISTING_THREADS - 1);
+  }
+
+  #[test]
   fn stops_when_the_visitor_declines() {
     let root = tempfile::tempdir().unwrap();
     for path in ["a.jpg", "b.jpg", "nested/c.jpg"] {
@@ -385,6 +491,32 @@ mod tests {
     });
     assert_eq!(visited, 1);
     assert_eq!(count(root, &filter, &AtomicBool::new(true)), 1);
+  }
+
+  #[test]
+  fn stops_when_the_visitor_declines_while_listing_in_parallel() {
+    let root = tempfile::tempdir().unwrap();
+    for branch in 0..200 {
+      for dir in 0..3 {
+        touch(root.path(), &format!("b{branch}/d{dir}/a.jpg"));
+      }
+    }
+    let (root, filter) = (root.path().to_str().unwrap(), PathFilter::new(None, false, false));
+    for limit in [1, 5, 50, 300] {
+      let mut visited = 0;
+      walk(root, &filter, |_| {
+        visited += 1;
+        visited < limit
+      });
+      assert_eq!(visited, limit);
+    }
+  }
+
+  #[test]
+  #[should_panic(expected = "the listing failed")]
+  fn raises_a_listers_panic() {
+    let root = (String::new(), Arc::new(RealDir { path: PathBuf::new(), parent: None }));
+    list_dirs(root, |_| panic!("the listing failed"), |_| true);
   }
 
   #[test]
