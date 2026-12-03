@@ -24,9 +24,11 @@ const MAX_BATCH: Duration = Duration::from_secs(4);
 /// Outputs less similar to the CPU's than this are flagged.
 const MIN_COSINE: f64 = 0.99;
 
-/// GPUs past the first that a provider tries by number; a missing one fails silently.
+/// GPUs past the first that a provider tries by number.
 #[cfg(any(feature = "openvino", feature = "cuda"))]
 const MORE_GPUS: usize = 3;
+/// The errors of a GPU that doesn't exist, from CUDA and from OpenVINO, which says why only in its log.
+const MISSING_GPU: [&str; 2] = ["invalid device ordinal", "Failed to load provider OpenVINO"];
 
 struct Provider {
   name: String,
@@ -35,7 +37,8 @@ struct Provider {
   /// Whether it runs on a software renderer, such as Windows' WARP or Mesa's llvmpipe, which is timed once only
   /// because it would take many minutes.
   software: bool,
-  optional: bool,
+  /// A GPU past the first, tried only when the previous one loaded; one that doesn't exist fails silently.
+  extra: bool,
 }
 
 struct Config {
@@ -44,6 +47,7 @@ struct Config {
   batch: usize,
   rates: Vec<f64>,
   error: Option<String>,
+  matches_cpu: bool,
 }
 
 fn main() {
@@ -84,8 +88,12 @@ fn bench(model: &str, gpu_providers: Vec<Provider>) {
   let mut sessions = Vec::new();
   let mut configs = Vec::new();
   let mut reference: Option<Vec<f32>> = None;
-  let cpu = Provider { name: "CPU (ONNX Runtime)".into(), provider: None, batches: &[8], software: false, optional: false };
-  for Provider { name, provider, batches, software, optional } in std::iter::once(cpu).chain(gpu_providers) {
+  let cpu = Provider { name: "CPU (ONNX Runtime)".into(), provider: None, batches: &[8], software: false, extra: false };
+  let mut previous_failed = false;
+  for Provider { name, provider, batches, software, extra } in std::iter::once(cpu).chain(gpu_providers) {
+    if extra && previous_failed {
+      continue;
+    }
     let started = Instant::now();
     let load = || -> ort::Result<Session> {
       Session::builder(&env)?
@@ -95,15 +103,20 @@ fn bench(model: &str, gpu_providers: Vec<Provider>) {
     };
     let mut session = match load() {
       Ok(session) => session,
-      Err(_) if optional => continue,
       Err(error) => {
-        println!("{name}: unavailable: {}", private(&error.to_string()));
+        previous_failed = true;
+        let error = private(&error.to_string());
+        if !(extra && MISSING_GPU.iter().any(|missing| error.contains(missing))) {
+          println!("{name}: unavailable: {error}");
+        }
         continue;
       }
     };
+    previous_failed = false;
     let load = started.elapsed();
     let mut usable = Vec::new();
     let mut rate = None;
+    let mut matches_cpu = true;
     for &batch in batches {
       if rate.is_some_and(|rate: f64| batch as f64 / rate > MAX_BATCH.as_secs_f64()) {
         println!("{name}: batches of {batch} or more would take over {} s each, so they're skipped", MAX_BATCH.as_secs());
@@ -127,7 +140,8 @@ fn bench(model: &str, gpu_providers: Vec<Provider>) {
         Some(reference) => {
           let cosine = cosine(&output[..8 * 512], reference);
           summary += &format!(", min cosine to CPU {cosine:.5}");
-          if cosine < MIN_COSINE {
+          if cosine.is_nan() || cosine < MIN_COSINE {
+            matches_cpu = false;
             summary += " (doesn't match the CPU's output)";
           }
         }
@@ -149,6 +163,7 @@ fn bench(model: &str, gpu_providers: Vec<Provider>) {
         batch,
         rates: Vec::new(),
         error: None,
+        matches_cpu,
       }));
       sessions.push(session);
     }
@@ -196,18 +211,19 @@ fn bench(model: &str, gpu_providers: Vec<Provider>) {
     }
     config.rates.sort_by(f64::total_cmp);
     let (min, max) = (config.rates[0], config.rates[config.rates.len() - 1]);
-    println!("  {}: {:.1} ({min:.1}-{max:.1})", config.name, config.rates[config.rates.len() / 2]);
+    let mismatch = if config.matches_cpu { "" } else { ", doesn't match the CPU's output" };
+    println!("  {}: {:.1} ({min:.1}-{max:.1}){mismatch}", config.name, config.rates[config.rates.len() / 2]);
   }
 }
 
 /// `gpus` counts the hardware GPUs that Vulkan or Direct3D list; with none, WebGPU runs on a software renderer.
 fn gpu_providers(low_power: bool, gpus: usize) -> Vec<Provider> {
-  let gpu = |name: String, provider: ExecutionProviderDispatch, software: bool, optional: bool| Provider {
+  let gpu = |name: String, provider: ExecutionProviderDispatch, software: bool, extra: bool| Provider {
     name,
     provider: Some(provider.error_on_failure()),
     batches: GPU_BATCHES,
     software,
-    optional,
+    extra,
   };
   #[allow(unused_mut)]
   let mut providers = Vec::new();
@@ -226,7 +242,7 @@ fn gpu_providers(low_power: bool, gpus: usize) -> Vec<Provider> {
       (0..=MORE_GPUS).map(|index| gpu(format!("OpenVINO GPU.{index}"), openvino(&format!("GPU.{index}")), false, index > 0)),
     );
     let cpu = Some(openvino("CPU").error_on_failure());
-    providers.push(Provider { name: "OpenVINO CPU".into(), provider: cpu, batches: &[8], software: false, optional: false });
+    providers.push(Provider { name: "OpenVINO CPU".into(), provider: cpu, batches: &[8], software: false, extra: false });
   }
   #[cfg(feature = "cuda")]
   providers.extend((0..=MORE_GPUS).map(|index| {
@@ -282,7 +298,8 @@ fn cosine(a: &[f32], b: &[f32]) -> f64 {
       let norm = |v: &[f32]| v.iter().map(|p| f64::from(*p).powi(2)).sum::<f64>().sqrt();
       dot / norm(x) / norm(y)
     })
-    .fold(1.0, f64::min)
+    // f64::min would skip NaN
+    .fold(1.0, |min, cosine| if cosine.is_nan() || cosine < min { cosine } else { min })
 }
 
 /// Prints the hardware and returns how many GPUs it has, not counting software renderers.

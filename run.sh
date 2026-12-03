@@ -9,7 +9,8 @@ if [ ! -f visual.onnx ]; then
     mv visual.onnx.part visual.onnx || exit 1
 fi
 private() {
-  if [ "${#HOME}" -gt 1 ]; then sed "s|$HOME|~|g"; else cat; fi
+  # -u passes each line on at once, so that the output shows as it comes
+  if [ "${#HOME}" -gt 1 ]; then sed -u "s|$HOME|~|g"; else cat; fi
 }
 echo "This takes about 15 minutes, plus a few minutes for each additional GPU. Everything printed is also saved to results.txt."
 for provider in webgpu openvino cuda; do
