@@ -402,8 +402,11 @@ jobs:
           PRERELEASE: ${{ needs.parse_tag.outputs.is_stable_version == 'false' }}
           HIGHLIGHTS: ${{ steps.highlights.outputs.release-notes-json }}
         run: |
-          # the entries only: the action's markdown would also publish the entries it flags for review
-          notes=$(jq -r --arg since "$PREVIOUS_TAG" --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'if length == 0 then "" else
+          # the entries only: the action's markdown would also publish the entries it flags for review.
+          # The action checks only that they're an array, so skip malformed ones rather than fail the release.
+          notes=$(jq -r --arg since "$PREVIOUS_TAG" --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" '
+            [.[]? | objects | select((.description | type) == "string" and (.pr | type) == "number")]
+            | if length == 0 then "" else
             "## Highlights since [\($since)](\($url)/releases/tag/\($since))\n\n" +
             (map("- \(.description) (#\(.pr))") | join("\n")) end' <<< "${HIGHLIGHTS:-[]}")
           # gh puts the notes above the generated list of pull requests
