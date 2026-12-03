@@ -417,12 +417,66 @@ fn print_system() {
     sysinfo::System::os_version().unwrap_or_default()
   );
   println!("CPU: {cpu}, {} threads, {:.0} GB RAM", system.cpus().len(), system.total_memory() as f64 / 1e9);
-  for gpu in vulkan_gpus() {
+  // timed, as rclip could list GPUs this way to decide whether to start Dawn
+  let started = Instant::now();
+  let gpus = vulkan_gpus();
+  println!("GPU list (Vulkan): {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
+  for gpu in gpus {
     println!("GPU (Vulkan): {gpu}");
   }
   #[cfg(windows)]
-  for adapter in dxgi_adapters() {
-    println!("GPU (DXGI): {adapter}");
+  {
+    let started = Instant::now();
+    let adapters = dxgi_adapters();
+    println!("GPU list (DXGI): {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
+    for adapter in adapters {
+      println!("GPU (DXGI): {adapter}");
+    }
+    for adapter in d3d12_architectures() {
+      println!("GPU (Direct3D 12): {adapter}");
+    }
+  }
+}
+
+/// Whether each adapter's memory is the system's, which is how Dawn tells integrated GPUs from discrete ones on
+/// Windows, and how long creating the Direct3D 12 device to ask takes.
+#[cfg(windows)]
+fn d3d12_architectures() -> Vec<String> {
+  use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
+  use windows::Win32::Graphics::Direct3D12::{
+    D3D12_FEATURE_ARCHITECTURE, D3D12_FEATURE_DATA_ARCHITECTURE, D3D12CreateDevice, ID3D12Device,
+  };
+  use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+  // SAFETY: plain DXGI and Direct3D 12 calls with valid arguments; each object is released when dropped.
+  unsafe {
+    let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return vec!["none: DXGI is unavailable".into()] };
+    (0..)
+      .map_while(|index| factory.EnumAdapters1(index).ok())
+      .map(|adapter| {
+        let name = adapter.GetDesc1().map_or("?".into(), |desc| {
+          let end = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+          String::from_utf16_lossy(&desc.Description[..end])
+        });
+        let started = Instant::now();
+        let mut device: Option<ID3D12Device> = None;
+        let architecture = D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device).and_then(|()| {
+          let device = device.expect("D3D12CreateDevice returns a device on success");
+          let mut data = D3D12_FEATURE_DATA_ARCHITECTURE::default();
+          device
+            .CheckFeatureSupport(
+              D3D12_FEATURE_ARCHITECTURE,
+              (&raw mut data).cast(),
+              size_of::<D3D12_FEATURE_DATA_ARCHITECTURE>() as u32,
+            )
+            .map(|()| if data.UMA.as_bool() { "shared memory (integrated)" } else { "own memory (discrete)" })
+        });
+        let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+        match architecture {
+          Ok(architecture) => format!("{name}: {architecture}, device and check in {elapsed:.1} ms"),
+          Err(error) => format!("{name}: no Direct3D 12 device ({error}), in {elapsed:.1} ms"),
+        }
+      })
+      .collect()
   }
 }
 
@@ -440,7 +494,12 @@ fn dxgi_adapters() -> Vec<String> {
         let end = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
         let name = String::from_utf16_lossy(&desc.Description[..end]);
         let software = if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 { ", software" } else { "" };
-        format!("{name} ({} MB dedicated memory{software}, vendor {:#06x})", desc.DedicatedVideoMemory / (1 << 20), desc.VendorId)
+        format!(
+          "{name} ({} MB dedicated memory, {} MB shared{software}, vendor {:#06x})",
+          desc.DedicatedVideoMemory / (1 << 20),
+          desc.SharedSystemMemory / (1 << 20),
+          desc.VendorId
+        )
       })
       .collect()
   }
