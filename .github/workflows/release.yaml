@@ -41,6 +41,8 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Get previous public release tag
         id: previous_release
+        # only releases use it, so a failed lookup doesn't stop a manual run's builds
+        if: github.event_name == 'push'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IS_STABLE: ${{ steps.parse.outputs.is_stable_version }}
