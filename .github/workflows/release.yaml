@@ -21,6 +21,7 @@ jobs:
     outputs:
       is_stable_version: ${{ steps.parse.outputs.is_stable_version }}
       version: ${{ steps.parse.outputs.version }}
+      previous_tag: ${{ steps.previous_release.outputs.tag }}
     steps:
       - uses: actions/checkout@v6
       - id: parse
@@ -38,6 +39,33 @@ jobs:
 
           echo "is_stable_version=$is_stable_version" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Get previous public release tag
+        id: previous_release
+        # only releases use it, so a failed lookup doesn't stop a manual run's builds
+        if: github.event_name == 'push'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IS_STABLE: ${{ steps.parse.outputs.is_stable_version }}
+        run: |
+          # Stable releases compare against the previous stable release, so their notes include the
+          # changes first shipped in the pre-releases in between.
+          previous_tag=$(
+            curl -fsSL \
+              -H "Authorization: Bearer $GITHUB_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+              | jq -r '
+                [
+                  .[]
+                  | select(.draft == false and .published_at != null and .tag_name != env.GITHUB_REF_NAME)
+                  | select(env.IS_STABLE == "false" or .prerelease == false)
+                ]
+                | sort_by(.published_at)
+                | if length == 0 then "" else .[-1].tag_name end
+              '
+          )
+          echo "tag=$previous_tag" >> "$GITHUB_OUTPUT"
+          echo "Previous public release tag: ${previous_tag:-<none>}"
 
   # Compiling runs the build scripts of every dependency, so this job gets no secrets.
   build:
@@ -318,8 +346,44 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
 
+  # Installing the Copilot CLI runs code from npm, so this job gets only COPILOT_GITHUB_TOKEN and a GITHUB_TOKEN that
+  # can't write. It runs next to the builds, and if it fails, the release is published without highlights.
+  highlights:
+    needs: parse_tag
+    if: github.event_name == 'push' && needs.parse_tag.outputs.previous_tag != ''
+    runs-on: ubuntu-22.04
+    outputs:
+      highlights: ${{ steps.summarize.outputs.highlights }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: summarize
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          # a fine-grained token with the "Copilot Requests" account permission, from an account with Copilot
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          PREVIOUS_TAG: ${{ needs.parse_tag.outputs.previous_tag }}
+        run: |
+          npm install -g @github/copilot@1.0.119
+          # pull requests are squash-merged into commits whose titles end in (#N); the generate-notes API would list
+          # them too, but needs a token that can write
+          prs=$(gh api "repos/$GITHUB_REPOSITORY/compare/$PREVIOUS_TAG...$GITHUB_REF_NAME" --paginate \
+            --jq '.commits[].commit.message | split("\n")[0]' | sed -nE 's/.*\(#([0-9]+)\)$/\1/p')
+          # each pull request's "How does this PR impact the user?" section is already written for users
+          pulls=$(for pr in $prs; do
+            gh pr view "$pr" --json number,title,body --jq '"## #\(.number): \(.title)\n\n" +
+              ((.body // "") | capture("## How does this PR impact the user\\?\\s*(?<impact>[\\s\\S]*?)(\\n## |$)").impact // "")'
+          done)
+          # with no tools, Copilot can only read the prompt and reply; the prompt goes in -p, as it ignores stdin
+          # pinned, so the highlights' style doesn't change with Copilot's default model
+          copilot --model claude-sonnet-5.5 -s --no-auto-update --no-custom-instructions --disable-builtin-mcps --no-ask-user \
+            --available-tools= \
+            -p "$(cat .github/release-highlights-prompt.md)"$'\n\n'"$pulls" > "$RUNNER_TEMP/highlights.md"
+          # only the bullets, in case Copilot adds anything around them
+          { echo 'highlights<<EOF'; grep '^- ' "$RUNNER_TEMP/highlights.md" || true; echo EOF; } >> "$GITHUB_OUTPUT"
+
   create_release:
-    needs: [parse_tag, libraw-source, wheel-test, snap-test, windows-test]
+    needs: [parse_tag, highlights, libraw-source, wheel-test, snap-test, windows-test]
     # A job is skipped when a job it needs fails, so every package's test must have succeeded. Only the
     # MSI is skipped on purpose, for pre-releases.
     if: >-
@@ -350,41 +414,19 @@ jobs:
       - uses: actions/attest@v4
         with:
           subject-path: artifacts/*
-      - name: Get previous public release tag
-        id: previous_release
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IS_STABLE: ${{ needs.parse_tag.outputs.is_stable_version }}
-        run: |
-          # Stable releases compare against the previous stable release, so their notes include the
-          # changes first shipped in the pre-releases in between.
-          previous_tag=$(
-            curl -fsSL \
-              -H "Authorization: Bearer $GITHUB_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-              | jq -r '
-                [
-                  .[]
-                  | select(.draft == false and .published_at != null and .tag_name != env.GITHUB_REF_NAME)
-                  | select(env.IS_STABLE == "false" or .prerelease == false)
-                ]
-                | sort_by(.published_at)
-                | if length == 0 then "" else .[-1].tag_name end
-              '
-          )
-          echo "tag=$previous_tag" >> "$GITHUB_OUTPUT"
-          echo "Previous public release tag: ${previous_tag:-<none>}"
       # gh uploads the files to a draft before publishing it, as an immutable release requires
       - name: Create Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PREVIOUS_TAG: ${{ steps.previous_release.outputs.tag }}
+          PREVIOUS_TAG: ${{ needs.parse_tag.outputs.previous_tag }}
           PRERELEASE: ${{ needs.parse_tag.outputs.is_stable_version == 'false' }}
+          HIGHLIGHTS: ${{ needs.highlights.outputs.highlights }}
         run: |
+          notes=${HIGHLIGHTS:+"## Highlights since [$PREVIOUS_TAG]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$PREVIOUS_TAG)"$'\n\n'"$HIGHLIGHTS"}
+          # gh puts the notes above the generated list of pull requests
           gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --generate-notes ${PREVIOUS_TAG:+--notes-start-tag "$PREVIOUS_TAG"} \
-            --prerelease="$PRERELEASE"
+            ${notes:+--notes "$notes"} --prerelease="$PRERELEASE"
 
   brew:
     # the formula downloads the binaries from the GitHub release
