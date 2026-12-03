@@ -16,13 +16,13 @@ const MODEL_URL: &str = "https://huggingface.co/yurijmikhalevich/rclip-models/re
 const MODEL_SHA256: &str = "3f7e6f94e5a34bc7ee8aba84aec0f963f56974ab405fbcd334c8e1c3f832bd2c";
 const GPU_BATCHES: &[usize] = &[8, 32, 64, 128, 256, 512];
 const ROUNDS: usize = 3;
-/// Each configuration runs for at least this long, and at least `MIN_BATCHES` batches, in each round, so that a slow
-/// CPU's rate rests on more than a batch or two.
+/// Each configuration runs batches for this long in each round, at least one.
 const ROUND: Duration = Duration::from_secs(10);
-const MIN_BATCHES: usize = 3;
-/// A GPU configuration this many times slower than the CPU is probably a software renderer, such as Windows' WARP or
-/// Mesa's llvmpipe; it is reported but not timed further, since that would take many minutes.
-const SOFTWARE_SLOWDOWN: f64 = 4.0;
+/// A GPU skips the batch sizes it would take longer than this to run. Windows resets a GPU that spends over 2 s on one
+/// task, and a batch is dozens of tasks, the largest about a 36th of it, so each stays well under the limit.
+const MAX_BATCH: Duration = Duration::from_secs(4);
+/// Outputs less similar to the CPU's than this are flagged.
+const MIN_COSINE: f64 = 0.99;
 
 /// GPUs past the first that a provider tries by number; a missing one fails silently.
 #[cfg(any(feature = "openvino", feature = "cuda"))]
@@ -32,7 +32,9 @@ struct Provider {
   name: String,
   provider: Option<ExecutionProviderDispatch>,
   batches: &'static [usize],
-  gpu: bool,
+  /// Whether it runs on a software renderer, such as Windows' WARP or Mesa's llvmpipe, which is timed once only
+  /// because it would take many minutes.
+  software: bool,
   optional: bool,
 }
 
@@ -55,32 +57,41 @@ fn main() {
     println!("{}", private(&error));
     std::process::exit(1);
   }
+  bench(&model, gpu_providers(low_power, gpus));
+  if cfg!(feature = "webgpu") && !low_power && gpus > 1 {
+    println!("== webgpu, low-power");
+    let status = std::process::Command::new(std::env::current_exe().expect("gpu-bench knows its path"))
+      .args([&model, "low-power"])
+      .status();
+    if !status.as_ref().is_ok_and(|status| status.success()) {
+      println!("the low-power run failed: {status:?}");
+    }
+  }
+}
 
+fn bench(model: &str, gpu_providers: Vec<Provider>) {
   let env = ort::init().with_name("gpu-bench").with_telemetry(false).build().expect("ONNX Runtime initializes");
   let mut state = 1u64;
-  let input: Vec<f32> = (0..GPU_BATCHES[GPU_BATCHES.len() - 1] * IMAGE)
-    .map(|_| {
-      state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-      ((state >> 40) as f32 / (1u64 << 24) as f32) * 4.0 - 2.0
-    })
-    .collect();
+  let mut random = move || {
+    state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    (state >> 40) as f32 / (1u64 << 24) as f32
+  };
+  let input: Vec<f32> = (0..GPU_BATCHES[GPU_BATCHES.len() - 1] * IMAGE).map(|_| random() * 4.0 - 2.0).collect();
   let threads = std::thread::available_parallelism().map_or(1, usize::from);
 
   // Loads each provider and runs two batches per batch size: the first compiles the provider's kernels, the second
-  // estimates its rate. The CPU's output is the reference, and its rate tells software renderers apart.
+  // estimates its rate. The CPU's output is the reference.
   let mut sessions = Vec::new();
   let mut configs = Vec::new();
-  let mut reference: Option<(Vec<f32>, f64)> = None;
-  let mut providers =
-    vec![Provider { name: "CPU (ONNX Runtime)".into(), provider: None, batches: &[8], gpu: false, optional: false }];
-  providers.extend(gpu_providers(low_power));
-  for Provider { name, provider, batches, gpu, optional } in providers {
+  let mut reference: Option<Vec<f32>> = None;
+  let cpu = Provider { name: "CPU (ONNX Runtime)".into(), provider: None, batches: &[8], software: false, optional: false };
+  for Provider { name, provider, batches, software, optional } in std::iter::once(cpu).chain(gpu_providers) {
     let started = Instant::now();
     let load = || -> ort::Result<Session> {
       Session::builder(&env)?
         .with_intra_threads(threads)?
         .with_execution_providers(provider.into_iter().collect::<Vec<_>>())?
-        .commit_from_file(&model)
+        .commit_from_file(model)
     };
     let mut session = match load() {
       Ok(session) => session,
@@ -92,32 +103,40 @@ fn main() {
     };
     let load = started.elapsed();
     let mut usable = Vec::new();
+    let mut rate = None;
     for &batch in batches {
+      if rate.is_some_and(|rate: f64| batch as f64 / rate > MAX_BATCH.as_secs_f64()) {
+        println!("{name}: batches of {batch} or more would take over {} s each, so they're skipped", MAX_BATCH.as_secs());
+        break;
+      }
       let started = Instant::now();
       let output = run(&mut session, &input, batch);
       let first = started.elapsed();
       let started = Instant::now();
-      let output = output.and_then(|output| run(&mut session, &input, batch).map(|_| output));
-      let output = match output {
+      let output = match output.and_then(|output| run(&mut session, &input, batch).map(|_| output)) {
         Ok(output) => output,
         Err(error) => {
           println!("{name}, batch {batch}: failed: {}", private(&error.to_string()));
-          continue;
+          break;
         }
       };
-      let rate = batch as f64 / started.elapsed().as_secs_f64();
-      let summary = format!("{name}, batch {batch}: loaded in {:.1} s, first batch {:.1} s", load.as_secs_f64(), first.as_secs_f64());
-      let Some((reference, cpu_rate)) = &reference else {
-        println!("{summary}");
-        reference = Some((output[..8 * 512].to_vec(), rate));
-        usable.push(batch);
-        continue;
-      };
-      println!("{summary}, min cosine to CPU {:.5}", cosine(&output[..8 * 512], reference));
-      if gpu && rate * SOFTWARE_SLOWDOWN < *cpu_rate {
+      rate = Some(batch as f64 / started.elapsed().as_secs_f64());
+      let mut summary = format!("{name}, batch {batch}: loaded in {:.1} s, first batch {:.1} s", load.as_secs_f64(), first.as_secs_f64());
+      match &reference {
+        None => reference = Some(output[..8 * 512].to_vec()),
+        Some(reference) => {
+          let cosine = cosine(&output[..8 * 512], reference);
+          summary += &format!(", min cosine to CPU {cosine:.5}");
+          if cosine < MIN_COSINE {
+            summary += " (doesn't match the CPU's output)";
+          }
+        }
+      }
+      println!("{summary}");
+      if software {
         println!(
-          "{name}, batch {batch}: {rate:.2} images/s, {:.0}x slower than the CPU; probably a software renderer, so not timed further",
-          cpu_rate / rate
+          "{name}, batch {batch}: {:.2} images/s on a software renderer, as there is no hardware GPU, so not timed further",
+          rate.unwrap_or_default()
         );
         break;
       }
@@ -135,25 +154,41 @@ fn main() {
     }
   }
 
+  // Shuffles the order every round, so that no configuration always runs in the coolest or hottest spot.
   for round in 1..=ROUNDS {
-    eprintln!("round {round} of {ROUNDS}");
-    for config in configs.iter_mut().filter(|config| config.error.is_none()) {
+    println!("round {round} of {ROUNDS}");
+    let mut order: Vec<usize> = (0..configs.len()).collect();
+    for index in (1..order.len()).rev() {
+      order.swap(index, (random() * (index + 1) as f32) as usize % (index + 1));
+    }
+    for index in order {
+      let config = &mut configs[index];
+      if config.error.is_some() {
+        continue;
+      }
       let session = &mut sessions[config.session];
       let started = Instant::now();
       let mut images = 0;
-      while started.elapsed() < ROUND || images < MIN_BATCHES * config.batch {
+      loop {
         if let Err(error) = run(session, &input, config.batch) {
           config.error = Some(format!("failed in round {round}: {}", private(&error.to_string())));
           break;
         }
         images += config.batch;
+        if started.elapsed() >= ROUND {
+          break;
+        }
       }
-      if config.error.is_none() {
-        config.rates.push(images as f64 / started.elapsed().as_secs_f64());
+      match &config.error {
+        Some(error) => println!("  {}: {error}", config.name),
+        None => {
+          config.rates.push(images as f64 / started.elapsed().as_secs_f64());
+          println!("  {}: {:.1} images/s", config.name, config.rates[config.rates.len() - 1]);
+        }
       }
     }
   }
-  println!("images/s, median of {ROUNDS} rounds of at least {} s (min–max):", ROUND.as_secs());
+  println!("images/s, median of {ROUNDS} rounds of {} s (min-max):", ROUND.as_secs());
   for mut config in configs {
     if let Some(error) = config.error {
       println!("  {}: {error}", config.name);
@@ -161,25 +196,17 @@ fn main() {
     }
     config.rates.sort_by(f64::total_cmp);
     let (min, max) = (config.rates[0], config.rates[config.rates.len() - 1]);
-    println!("  {}: {:.1} ({min:.1}–{max:.1})", config.name, config.rates[config.rates.len() / 2]);
-  }
-  if cfg!(feature = "webgpu") && !low_power && gpus > 1 {
-    println!("== webgpu, low-power");
-    let status = std::process::Command::new(std::env::current_exe().expect("gpu-bench knows its path"))
-      .args([&model, "low-power"])
-      .status();
-    if !status.as_ref().is_ok_and(|status| status.success()) {
-      println!("the low-power run failed: {status:?}");
-    }
+    println!("  {}: {:.1} ({min:.1}-{max:.1})", config.name, config.rates[config.rates.len() / 2]);
   }
 }
 
-fn gpu_providers(low_power: bool) -> Vec<Provider> {
-  let gpu = |name: String, provider: ExecutionProviderDispatch, optional: bool| Provider {
+/// `gpus` counts the hardware GPUs that Vulkan or Direct3D list; with none, WebGPU runs on a software renderer.
+fn gpu_providers(low_power: bool, gpus: usize) -> Vec<Provider> {
+  let gpu = |name: String, provider: ExecutionProviderDispatch, software: bool, optional: bool| Provider {
     name,
     provider: Some(provider.error_on_failure()),
     batches: GPU_BATCHES,
-    gpu: true,
+    software,
     optional,
   };
   #[allow(unused_mut)]
@@ -189,20 +216,23 @@ fn gpu_providers(low_power: bool) -> Vec<Provider> {
     use ort::ep::ArbitrarilyConfigurableExecutionProvider;
     let power = if low_power { "low-power" } else { "high-performance" };
     let webgpu = ort::ep::WebGPU::default().with_arbitrary_config("powerPreference", power).build();
-    providers.push(gpu(format!("WebGPU (Dawn), {power}"), webgpu, false));
+    // macOS has no Vulkan, and Dawn uses Metal there
+    providers.push(gpu(format!("WebGPU (Dawn), {power}"), webgpu, gpus == 0 && !cfg!(target_os = "macos"), false));
   }
   #[cfg(feature = "openvino")]
   {
     let openvino = |device: &str| ort::ep::OpenVINO::default().with_device_type(device).build();
-    providers.extend((0..=MORE_GPUS).map(|index| gpu(format!("OpenVINO GPU.{index}"), openvino(&format!("GPU.{index}")), index > 0)));
-    let cpu = openvino("CPU").error_on_failure();
-    providers.push(Provider { name: "OpenVINO CPU".into(), provider: Some(cpu), batches: &[8], gpu: false, optional: false });
+    providers.extend(
+      (0..=MORE_GPUS).map(|index| gpu(format!("OpenVINO GPU.{index}"), openvino(&format!("GPU.{index}")), false, index > 0)),
+    );
+    let cpu = Some(openvino("CPU").error_on_failure());
+    providers.push(Provider { name: "OpenVINO CPU".into(), provider: cpu, batches: &[8], software: false, optional: false });
   }
   #[cfg(feature = "cuda")]
-  providers.extend(
-    (0..=MORE_GPUS).map(|index| gpu(format!("CUDA, GPU {index}"), ort::ep::CUDA::default().with_device_id(index as i32).build(), index > 0)),
-  );
-  let _ = low_power;
+  providers.extend((0..=MORE_GPUS).map(|index| {
+    gpu(format!("CUDA, GPU {index}"), ort::ep::CUDA::default().with_device_id(index as i32).build(), false, index > 0)
+  }));
+  let _ = (low_power, gpus);
   providers
 }
 

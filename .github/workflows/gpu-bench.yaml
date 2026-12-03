@@ -34,12 +34,14 @@ jobs:
           apt-get download libvulkan1
           dpkg-deb -x libvulkan1_*.deb vulkan
           cp -L vulkan/usr/lib/x86_64-linux-gnu/libvulkan.so.1 dist/linux-x86_64/webgpu/
-          cp vulkan/usr/share/doc/libvulkan1/copyright dist/linux-x86_64/webgpu/libvulkan1-copyright
+          mkdir -p dist/linux-x86_64/licenses/vulkan-loader
+          cp vulkan/usr/share/doc/libvulkan1/copyright dist/linux-x86_64/licenses/vulkan-loader/
       - name: Bundle the OpenVINO runtime
         run: |
           curl -fsSL -o openvino.whl "$OPENVINO_WHEELS/$OPENVINO_LINUX"
           echo "$OPENVINO_LINUX_SHA256  openvino.whl" | sha256sum -c
-          unzip -q openvino.whl 'openvino/libs/*'
+          unzip -q openvino.whl 'openvino/libs/*' 'openvino-*.dist-info/licenses/*'
+          cp -r openvino-*.dist-info/licenses dist/linux-x86_64/licenses/openvino
           cd openvino/libs
           cp libopenvino.so.2641 libopenvino_onnx_frontend.so.2641 libopenvino_ir_frontend.so.2641 \
             libopenvino_intel_cpu_plugin.so libopenvino_intel_gpu_plugin.so libopenvino_auto_plugin.so \
@@ -49,23 +51,25 @@ jobs:
         run: |
           # the libraries find each other next to the binary
           for lib in dist/linux-x86_64/*/*.so*; do patchelf --set-rpath '$ORIGIN' "$lib"; done
-          cp run.sh README.md dist/linux-x86_64/
+          cp -r licenses/onnxruntime licenses/dawn dist/linux-x86_64/licenses/
+          python3 crate-licenses.py dist/linux-x86_64/licenses/crates x86_64-unknown-linux-gnu
+          cp run.sh README.md LICENSE dist/linux-x86_64/
           tar --owner=0 --group=0 --numeric-owner -czf gpu-bench-linux-x86_64.tar.gz -C dist linux-x86_64
           tar tvzf gpu-bench-linux-x86_64.tar.gz
-      - uses: actions/upload-artifact@v7
-        with:
-          name: linux
-          path: gpu-bench-linux-x86_64.tar.gz
-          if-no-files-found: error
-      # The runner has no GPU. Mesa's llvmpipe, a Vulkan driver that runs on the CPU, checks that a software renderer is
+      # The runner has no GPU, so Dawn runs on Mesa's llvmpipe, a Vulkan driver that runs on the CPU, which must be
       # reported and skipped.
       - name: Smoke test
         run: |
           sudo apt-get install -y -qq --no-install-recommends mesa-vulkan-drivers
           mkdir smoke && tar xzf gpu-bench-linux-x86_64.tar.gz -C smoke
           smoke/linux-x86_64/run.sh
-          grep -q 'probably a software renderer' smoke/linux-x86_64/results.txt
+          grep -q 'on a software renderer' smoke/linux-x86_64/results.txt
           test "$(grep -c 'images/s, median' smoke/linux-x86_64/results.txt)" = 3
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: gpu-bench-linux-x86_64.tar.gz
+          if-no-files-found: error
 
   windows:
     runs-on: windows-2025
@@ -82,12 +86,23 @@ jobs:
           done
           # loaded only when TensorRT is requested, which gpu-bench doesn't do
           rm dist/windows-x86_64/cuda/*tensorrt*
+      # Microsoft lets apps carry these next to their executables, so the benchmark runs without the Visual C++
+      # Redistributable installed.
+      - name: Bundle the Visual C++ runtime
+        shell: bash
+        run: |
+          vs=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath)
+          crt=$(ls -d "$(cygpath "$vs")"/VC/Redist/MSVC/14.*/x64/Microsoft.VC*.CRT | sort -V | tail -1)
+          echo "$crt" && ls "$crt"
+          for provider in webgpu openvino cuda; do cp "$crt"/*.dll dist/windows-x86_64/$provider/; done
       - name: Bundle the OpenVINO runtime
         shell: bash
         run: |
           curl -fsSL -o openvino.whl "$OPENVINO_WHEELS/$OPENVINO_WINDOWS"
           echo "$OPENVINO_WINDOWS_SHA256  openvino.whl" | sha256sum -c
-          unzip -q openvino.whl 'openvino/libs/*'
+          unzip -q openvino.whl 'openvino/libs/*' 'openvino-*.dist-info/licenses/*'
+          mkdir -p dist/windows-x86_64/licenses
+          cp -r openvino-*.dist-info/licenses dist/windows-x86_64/licenses/openvino
           cd openvino/libs
           cp openvino.dll openvino_onnx_frontend.dll openvino_ir_frontend.dll openvino_intel_cpu_plugin.dll \
             openvino_intel_gpu_plugin.dll openvino_auto_plugin.dll openvino_hetero_plugin.dll \
@@ -96,21 +111,23 @@ jobs:
       - name: Pack
         shell: bash
         run: |
-          cp run.cmd README.md dist/windows-x86_64/
+          cp -r licenses/onnxruntime licenses/dawn licenses/dxc licenses/directml dist/windows-x86_64/licenses/
+          python crate-licenses.py dist/windows-x86_64/licenses/crates x86_64-pc-windows-msvc
+          cp run.cmd README.md LICENSE dist/windows-x86_64/
           cd dist && 7z a -bd ../gpu-bench-windows-x86_64.zip windows-x86_64 && cd .. && 7z l gpu-bench-windows-x86_64.zip
-      - uses: actions/upload-artifact@v7
-        with:
-          name: windows
-          path: gpu-bench-windows-x86_64.zip
-          if-no-files-found: error
       # The runner has no GPU, so Dawn falls back to Windows' WARP software renderer, which must be reported and skipped.
       - name: Smoke test
         shell: cmd
         run: |
           7z x -bd -osmoke gpu-bench-windows-x86_64.zip
           call smoke\windows-x86_64\run.cmd
-          findstr /c:"probably a software renderer" smoke\windows-x86_64\results.txt || exit /b 1
+          findstr /c:"on a software renderer" smoke\windows-x86_64\results.txt || exit /b 1
           find /c "images/s, median" smoke\windows-x86_64\results.txt | findstr /e ": 3" || exit /b 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: gpu-bench-windows-x86_64.zip
+          if-no-files-found: error
 
   checksums:
     needs: [linux, windows]
