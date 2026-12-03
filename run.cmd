@@ -1,7 +1,6 @@
 @echo off
-rem Runs each gpu-bench in this folder and saves everything it prints to results.txt, with the user's folder, which
-rem contains the user name, shown as ~.
-rem Downloads rclip's visual model (337 MB) on the first run; each gpu-bench checks its SHA-256.
+rem Runs each gpu-bench in this folder and saves everything it prints to results.txt.
+rem Downloads rclip's visual model (352 MB) on the first run; each gpu-bench checks its SHA-256.
 rem The pipe below runs this script again with :all, in a new cmd that can't jump to labels any other way.
 if "%~1"==":all" goto all
 rem setlocal returns the caller to its folder when the script ends
@@ -19,7 +18,9 @@ echo This takes about 15 minutes, plus a few minutes for each additional GPU. Ev
 if exist results.txt del results.txt
 rem UTF-8, so that PowerShell reads GPU names as gpu-bench prints them
 chcp 65001 > nul
-call "%~f0" :all 2>&1 | powershell -NoProfile -Command "$userFolder = [regex]::Escape($env:USERPROFILE); $input | ForEach-Object { $line = $_ -replace $userFolder, '~'; $line; Add-Content -LiteralPath results.txt -Value $line -Encoding UTF8 }"
+rem shows this folder as . and the user's folder as ~, since either may contain the user name
+set "BENCH_FOLDER=%~dp0"
+call "%~f0" :all 2>&1 | powershell -NoProfile -Command "$bench = [regex]::Escape($env:BENCH_FOLDER.TrimEnd('\')); $user = [regex]::Escape($env:USERPROFILE); $input | ForEach-Object { $line = $_ -replace $bench, '.' -replace $user, '~'; $line; Add-Content -LiteralPath results.txt -Value $line -Encoding UTF8 }"
 goto end
 
 :failed
