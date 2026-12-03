@@ -334,10 +334,8 @@ jobs:
       artifact-metadata: write
       pull-requests: read
     steps:
+      # for .github/release-highlights-prompt.md
       - uses: actions/checkout@v6
-        with:
-          # the highlights read the history since the previous release
-          fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
           # the packages, not the bare binaries they were made from
@@ -380,35 +378,38 @@ jobs:
           )
           echo "tag=$previous_tag" >> "$GITHUB_OUTPUT"
           echo "Previous public release tag: ${previous_tag:-<none>}"
-      # follows .github/release-notes-instructions.md
       - name: Summarize the release with Copilot
-        id: highlights
         if: steps.previous_release.outputs.tag != ''
         # an expired COPILOT_GITHUB_TOKEN or a Copilot outage leaves the release without highlights instead of failing it
         continue-on-error: true
-        uses: github/copilot-release-notes@29ba181a86b88f3acee62a03369033edfa982ab9 # v1.0.3
-        with:
-          base-ref: ${{ steps.previous_release.outputs.tag }}
-          head-ref: ${{ github.ref_name }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           # a fine-grained token with the "Copilot Requests" account permission, from an account with Copilot
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          PREVIOUS_TAG: ${{ steps.previous_release.outputs.tag }}
+        run: |
+          npm install -g @github/copilot@1.0.119
+          prs=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" \
+            -f previous_tag_name="$PREVIOUS_TAG" --jq .body | grep -oE 'pull/[0-9]+' | cut -d/ -f2)
+          # each pull request's "How does this PR impact the user?" section is already written for users
+          pulls=$(for pr in $prs; do
+            gh pr view "$pr" --json number,title,body --jq '"## #\(.number): \(.title)\n\n" +
+              ((.body // "") | capture("## How does this PR impact the user\\?\\s*(?<impact>[\\s\\S]*?)(\\n## |$)").impact // "")'
+          done)
+          # with no tools, Copilot can only read the prompt and reply; the prompt goes in -p, as it ignores stdin
+          copilot -s --no-auto-update --no-custom-instructions --disable-builtin-mcps --no-ask-user --available-tools= \
+            -p "$(cat .github/release-highlights-prompt.md)"$'\n\n'"$pulls" > "$RUNNER_TEMP/highlights.md"
       # gh uploads the files to a draft before publishing it, as an immutable release requires
       - name: Create Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PREVIOUS_TAG: ${{ steps.previous_release.outputs.tag }}
           PRERELEASE: ${{ needs.parse_tag.outputs.is_stable_version == 'false' }}
-          HIGHLIGHTS: ${{ steps.highlights.outputs.release-notes-json }}
         run: |
-          # the entries only: the action's markdown would also publish the entries it flags for review.
-          # The action checks only that they're an array, so skip malformed ones rather than fail the release.
-          notes=$(jq -r --arg since "$PREVIOUS_TAG" --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" '
-            [.[]? | objects | select((.description | type) == "string" and (.pr | type) == "number")]
-            | if length == 0 then "" else
-            "## Highlights since [\($since)](\($url)/releases/tag/\($since))\n\n" +
-            (map("- \(.description) (#\(.pr))") | join("\n")) end' <<< "${HIGHLIGHTS:-[]}")
+          # only the bullets, in case Copilot adds anything around them
+          highlights=$(grep '^- ' "$RUNNER_TEMP/highlights.md" 2>/dev/null || true)
+          notes=${highlights:+"## Highlights since [$PREVIOUS_TAG]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$PREVIOUS_TAG)"$'\n\n'"$highlights"}
           # gh puts the notes above the generated list of pull requests
           gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --generate-notes ${PREVIOUS_TAG:+--notes-start-tag "$PREVIOUS_TAG"} \
