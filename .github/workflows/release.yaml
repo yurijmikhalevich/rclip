@@ -332,7 +332,6 @@ jobs:
       id-token: write
       attestations: write
       artifact-metadata: write
-      pull-requests: read
     steps:
       # for .github/release-highlights-prompt.md
       - uses: actions/checkout@v6
