@@ -398,7 +398,9 @@ jobs:
               ((.body // "") | capture("## How does this PR impact the user\\?\\s*(?<impact>[\\s\\S]*?)(\\n## |$)").impact // "")'
           done)
           # with no tools, Copilot can only read the prompt and reply; the prompt goes in -p, as it ignores stdin
-          copilot -s --no-auto-update --no-custom-instructions --disable-builtin-mcps --no-ask-user --available-tools= \
+          # pinned, so the highlights' style doesn't change with Copilot's default model
+          copilot --model claude-sonnet-5.5 -s --no-auto-update --no-custom-instructions --disable-builtin-mcps --no-ask-user \
+            --available-tools= \
             -p "$(cat .github/release-highlights-prompt.md)"$'\n\n'"$pulls" > "$RUNNER_TEMP/highlights.md"
       # gh uploads the files to a draft before publishing it, as an immutable release requires
       - name: Create Release
