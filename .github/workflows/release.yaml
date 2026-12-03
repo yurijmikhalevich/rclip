@@ -405,7 +405,7 @@ jobs:
           # the entries only: the action's markdown would also publish the entries it flags for review
           notes=$(jq -r --arg since "$PREVIOUS_TAG" --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'if length == 0 then "" else
             "## Highlights since [\($since)](\($url)/releases/tag/\($since))\n\n" +
-            (map("- \(.description) by @\(.author) in #\(.pr)") | join("\n")) end' <<< "${HIGHLIGHTS:-[]}")
+            (map("- \(.description) (#\(.pr))") | join("\n")) end' <<< "${HIGHLIGHTS:-[]}")
           # gh puts the notes above the generated list of pull requests
           gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --generate-notes ${PREVIOUS_TAG:+--notes-start-tag "$PREVIOUS_TAG"} \
