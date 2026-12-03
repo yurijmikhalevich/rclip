@@ -84,7 +84,9 @@ fn bench(model: &str, gpu_providers: Vec<Provider>) {
     state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
     (state >> 40) as f32 / (1u64 << 24) as f32
   };
-  let input: Vec<f32> = (0..GPU_BATCHES[GPU_BATCHES.len() - 1] * IMAGE).map(|_| random() * 4.0 - 2.0).collect();
+  // 8 images, repeated to fill the largest batch, so that every output can be checked against the CPU's 8
+  let images: Vec<f32> = (0..8 * IMAGE).map(|_| random() * 4.0 - 2.0).collect();
+  let input = images.repeat(GPU_BATCHES[GPU_BATCHES.len() - 1] / 8);
   let threads = std::thread::available_parallelism().map_or(1, usize::from);
 
   // Loads each provider and runs two batches per batch size: the first compiles the provider's kernels, the second
@@ -144,9 +146,9 @@ fn bench(model: &str, gpu_providers: Vec<Provider>) {
       rate = Some(batch as f64 / started.elapsed().as_secs_f64());
       let mut summary = format!("{name}, batch {batch}: loaded in {:.1} s, first batch {:.1} s", load.as_secs_f64(), first.as_secs_f64());
       match &reference {
-        None => reference = Some(output[..8 * 512].to_vec()),
+        None => reference = Some(output),
         Some(reference) => {
-          let cosine = cosine(&output[..8 * 512], reference);
+          let cosine = cosine(&output, reference);
           summary += &format!(", min cosine to CPU {cosine:.5}");
           if cosine.is_nan() || cosine < MIN_COSINE {
             matches_cpu = false;
@@ -260,7 +262,7 @@ fn gpu_providers(low_power: bool) -> (Vec<Provider>, bool) {
     let another_low_power_gpu =
       !low_power && low.as_ref().zip(high.as_ref()).is_some_and(|(low, high)| low.id != high.id);
     let adapter = if low_power { low } else { high };
-    let software = adapter.as_ref().is_none_or(|adapter| adapter.software);
+    let software = adapter.as_ref().is_some_and(|adapter| adapter.software);
     let webgpu = ort::ep::WebGPU::default().with_arbitrary_config("powerPreference", power).build();
     providers.push(gpu(format!("WebGPU (Dawn), {power}"), webgpu, software, false));
     // ONNX Runtime takes a device it didn't create by address, under a context ID other than its own, 0
@@ -283,14 +285,14 @@ fn gpu_providers(low_power: bool) -> (Vec<Provider>, bool) {
   {
     let openvino = |device: &str| ort::ep::OpenVINO::default().with_device_type(device).build();
     providers.extend(
-      (0..=MORE_GPUS).map(|index| gpu(format!("OpenVINO GPU.{index}"), openvino(&format!("GPU.{index}")), false, index > 0)),
+      (0..=MORE_GPUS).map(|index| gpu(format!("OpenVINO GPU.{index} (FP16)"), openvino(&format!("GPU.{index}")), false, index > 0)),
     );
     let cpu = Some(openvino("CPU").error_on_failure());
     providers.push(Provider { name: "OpenVINO CPU".into(), provider: cpu, batches: &[8], software: false, extra: false });
   }
   #[cfg(feature = "cuda")]
   providers.extend((0..=MORE_GPUS).map(|index| {
-    gpu(format!("CUDA, GPU {index}"), ort::ep::CUDA::default().with_device_id(index as i32).build(), false, index > 0)
+    gpu(format!("CUDA, GPU {index} (TF32 on RTX 30 and newer)"), ort::ep::CUDA::default().with_device_id(index as i32).build(), false, index > 0)
   }));
   let _ = low_power;
   (providers, another_low_power_gpu)
@@ -379,9 +381,11 @@ fn private(text: &str) -> String {
   text
 }
 
-fn cosine(a: &[f32], b: &[f32]) -> f64 {
-  a.chunks(512)
-    .zip(b.chunks(512))
+/// The lowest cosine similarity between each embedding in `output` and the matching one in `reference`, which repeats.
+fn cosine(output: &[f32], reference: &[f32]) -> f64 {
+  output
+    .chunks(512)
+    .zip(reference.chunks(512).cycle())
     .map(|(x, y)| {
       let dot: f64 = x.iter().zip(y).map(|(p, q)| f64::from(*p) * f64::from(*q)).sum();
       let norm = |v: &[f32]| v.iter().map(|p| f64::from(*p).powi(2)).sum::<f64>().sqrt();

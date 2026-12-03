@@ -16,7 +16,8 @@ if not exist visual.onnx (
 )
 echo This takes about 15 minutes, plus a few minutes for each additional GPU. Everything printed is also saved to results.txt.
 if exist results.txt del results.txt
-rem UTF-8, so that PowerShell reads GPU names as gpu-bench prints them
+rem UTF-8, so that PowerShell reads GPU names as gpu-bench prints them; the console's code page is restored at the end
+for /f "tokens=2 delims=:." %%c in ('chcp') do set "CODEPAGE=%%c"
 chcp 65001 > nul
 rem shows this folder as . and the user's folder as ~, since either may contain the user name
 set "BENCH_FOLDER=%~dp0"
@@ -26,6 +27,7 @@ goto end
 :failed
 echo Downloading the model failed.
 :end
+if defined CODEPAGE chcp %CODEPAGE% > nul
 rem keeps the window open when run.cmd was double-clicked
 if not defined CI pause
 exit /b

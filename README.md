@@ -31,13 +31,13 @@ A backend it can't use shows as "unavailable" with the reason, which doesn't mea
 
 ## What it measures
 
-Each program loads the model with ONNX Runtime on the CPU and with one GPU backend, checks that the GPU's results match the CPU's, then times each configuration three times for 10 seconds, taking turns in a different order each round, and reports the median images per second. GPUs are timed at batches of 8, 32, 64, 128, 256, and 512 images, skipping the sizes that would take a GPU over 4 seconds per batch; a batch too large for the GPU's memory shows as failed. On a computer with several GPUs, CUDA and OpenVINO time each of their GPUs, and WebGPU runs again preferring the most power-efficient GPU when Dawn picks a different one for that. Reading and decoding photos, which rclip also does when indexing, isn't measured.
+Each program loads the model with ONNX Runtime on the CPU and with one GPU backend, checks that the GPU's results match the CPU's, then times each configuration three times for 10 seconds, taking turns in a different order each round, and reports the median images per second. GPUs are timed at batches of 8, 32, 64, 128, 256, and 512 images, skipping the sizes that would take a GPU over 4 seconds per batch; a batch too large for the GPU's memory shows as failed. On a computer with several GPUs, CUDA and OpenVINO time each of their GPUs, and WebGPU runs again preferring the most power-efficient GPU when Dawn picks a different one for that. WebGPU and the CPU compute in 32-bit floats, OpenVINO's GPU plugin in 16-bit ones by default, and CUDA in TF32, a faster 19-bit format, on RTX 30 and newer; the labels say so. Reading and decoding photos, which rclip also does when indexing, isn't measured.
 
 It also prints, to check what rclip could rely on:
 
 - the adapter Dawn picks when asked for the fastest GPU, the most power-efficient one, and a software renderer, with the type Dawn reports for it;
 - which operators of the model ONNX Runtime places on the GPU and which on the CPU;
-- the speed of WebGPU on a Dawn device gpu-bench creates itself and hands to ONNX Runtime, as rclip could to pick the GPU, next to WebGPU on ONNX Runtime's own device.
+- the speed of WebGPU on a Dawn device gpu-bench creates itself and hands to ONNX Runtime, with the settings ONNX Runtime gives its own, as rclip could to pick the GPU, next to WebGPU on ONNX Runtime's own device.
 
 ## Building
 
