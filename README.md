@@ -4,7 +4,7 @@
 
 Search any folder by what its images contain. Use natural language, an example image, or both – without tagging, uploading, or importing your files into a photo library.
 
-**Local. Terminal-native. Works over SSH. Plays well with Unix tools.**
+**Runs on your machine. Works over SSH. Pipes into Unix tools.**
 
 ```bash
 cd ~/images  # rclip searches the current directory and its subdirectories
