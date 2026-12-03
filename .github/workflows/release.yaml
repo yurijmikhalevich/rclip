@@ -332,7 +332,12 @@ jobs:
       id-token: write
       attestations: write
       artifact-metadata: write
+      pull-requests: read
     steps:
+      - uses: actions/checkout@v6
+        with:
+          # the highlights read the history since the previous release
+          fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
           # the packages, not the bare binaries they were made from
@@ -375,16 +380,35 @@ jobs:
           )
           echo "tag=$previous_tag" >> "$GITHUB_OUTPUT"
           echo "Previous public release tag: ${previous_tag:-<none>}"
+      # follows .github/release-notes-instructions.md
+      - name: Summarize the release with Copilot
+        id: highlights
+        if: steps.previous_release.outputs.tag != ''
+        # an expired COPILOT_GITHUB_TOKEN or a Copilot outage leaves the release without highlights instead of failing it
+        continue-on-error: true
+        uses: github/copilot-release-notes@29ba181a86b88f3acee62a03369033edfa982ab9 # v1.0.3
+        with:
+          base-ref: ${{ steps.previous_release.outputs.tag }}
+          head-ref: ${{ github.ref_name }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # a fine-grained token with the "Copilot Requests" account permission, from an account with Copilot
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       # gh uploads the files to a draft before publishing it, as an immutable release requires
       - name: Create Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PREVIOUS_TAG: ${{ steps.previous_release.outputs.tag }}
           PRERELEASE: ${{ needs.parse_tag.outputs.is_stable_version == 'false' }}
+          HIGHLIGHTS: ${{ steps.highlights.outputs.release-notes-json }}
         run: |
+          # the entries only: the action's markdown would also publish the entries it flags for review
+          notes=$(jq -r 'if length == 0 then "" else
+            "## Highlights\n\n" + (map("- \(.description) (#\(.pr))") | join("\n")) end' <<< "${HIGHLIGHTS:-[]}")
+          # gh puts the notes above the generated list of pull requests
           gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --generate-notes ${PREVIOUS_TAG:+--notes-start-tag "$PREVIOUS_TAG"} \
-            --prerelease="$PRERELEASE"
+            ${notes:+--notes "$notes"} --prerelease="$PRERELEASE"
 
   brew:
     # the formula downloads the binaries from the GitHub release
