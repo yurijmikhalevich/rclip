@@ -249,11 +249,21 @@ fn gpu_providers(low_power: bool) -> (Vec<Provider>, bool) {
   let another_low_power_gpu = {
     use ort::ep::ArbitrarilyConfigurableExecutionProvider;
     let power = if low_power { "low-power" } else { "high-performance" };
+    // what rclip would pay to find out that Dawn has only a software renderer before falling back to the CPU
+    let started = Instant::now();
     let Some(dawn) = dawn::Dawn::new() else {
       println!("Dawn: no instance");
       return (providers, false);
     };
+    let instance = started.elapsed();
+    let started = Instant::now();
     let high = dawn.adapter(false, false);
+    let adapter = started.elapsed();
+    println!(
+      "Dawn check: instance in {:.1} ms, high-performance adapter and its info in {:.1} ms",
+      instance.as_secs_f64() * 1000.0,
+      adapter.as_secs_f64() * 1000.0
+    );
     let low = dawn.adapter(true, false);
     let fallback = dawn.adapter(false, true);
     for (preference, adapter) in [("high-performance", &high), ("low-power", &low), ("fallback", &fallback)] {
