@@ -93,6 +93,7 @@ const SUCCESS: u32 = 1;
 const ALLOW_PROCESS_EVENTS: u32 = 2;
 const FEATURE_LEVEL_CORE: u32 = 2;
 const TIMED_WAIT_ANY: u32 = 1;
+const MICROSOFT: u32 = 0x1414;
 /// The backend ONNX Runtime asks Dawn for on each system.
 const BACKEND: u32 = if cfg!(windows) {
   4 // D3D12
@@ -104,7 +105,8 @@ const BACKEND: u32 = if cfg!(windows) {
 
 pub struct Adapter {
   pub description: String,
-  /// Dawn's adapter type is CPU for software renderers, such as WARP, llvmpipe, and SwiftShader.
+  /// Whether it's a software renderer: Dawn reports llvmpipe and SwiftShader as CPUs, but Windows' WARP as an
+  /// integrated GPU, so Microsoft's adapters, which no hardware GPU has, count too.
   pub software: bool,
   /// The vendor and device IDs, which tell adapters apart.
   pub id: (u32, u32),
@@ -196,7 +198,7 @@ impl Dawn {
         info.device_id,
         text(info.description)
       );
-      let adapter = Adapter { description, software: info.adapter_type == 3, id: (info.vendor_id, info.device_id), adapter };
+      let adapter = Adapter { description, software: info.adapter_type == 3 || info.vendor_id == MICROSOFT, id: (info.vendor_id, info.device_id), adapter };
       wgpuAdapterInfoFreeMembers(info);
       Some(adapter)
     }
