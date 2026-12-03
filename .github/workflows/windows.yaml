@@ -1,0 +1,44 @@
+name: windows
+on: push
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+      - name: Show the C++ toolset
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property catalog_productDisplayVersion
+          Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio\*\*\VC\Tools\MSVC" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+      - name: Build one gpu-bench per provider
+        shell: bash
+        run: |
+          for provider in webgpu openvino cuda; do
+            CARGO_TARGET_DIR=target-$provider cargo build --release --locked --features "$provider"
+            out=dist/windows-x86_64/$provider
+            mkdir -p "$out"
+            cp target-$provider/release/gpu-bench.exe target-$provider/release/*.dll "$out/" 2>/dev/null || cp target-$provider/release/gpu-bench.exe "$out/"
+          done
+          cp run.cmd dist/windows-x86_64/
+      - name: Bundle the OpenVINO runtime
+        shell: bash
+        run: |
+          pip download --no-deps --only-binary :all: --platform win_amd64 --python-version 3.12 openvino==2026.4.1 -d wheel
+          unzip -q wheel/*.whl 'openvino/libs/*' -d wheel
+          libs=wheel/openvino/libs
+          cp $libs/openvino.dll $libs/openvino_onnx_frontend.dll $libs/openvino_ir_frontend.dll \
+            $libs/openvino_intel_cpu_plugin.dll $libs/openvino_intel_gpu_plugin.dll $libs/openvino_auto_plugin.dll \
+            $libs/openvino_hetero_plugin.dll $libs/openvino_auto_batch_plugin.dll $libs/tbb12.dll $libs/tbbbind_2_5.dll \
+            $libs/tbbmalloc.dll $libs/cache.json dist/windows-x86_64/openvino/
+      - name: List the bundle
+        shell: bash
+        run: ls -la dist/windows-x86_64/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gpu-bench-windows-x86_64
+          path: dist
+      # The runner has no GPU, so this checks that every binary starts and reports what it can't use.
+      - name: Smoke test
+        shell: cmd
+        run: dist\windows-x86_64\run.cmd

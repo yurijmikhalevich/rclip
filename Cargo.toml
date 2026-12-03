@@ -1,0 +1,17 @@
+[package]
+name = "gpu-bench"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+webgpu = ["ort/webgpu"]
+openvino = ["ort/openvino"]
+cuda = ["ort/cuda"]
+
+[dependencies]
+ash = { version = "0.38", default-features = false, features = ["loaded", "debug"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "copy-dylibs", "tls-rustls"] }
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+
+[profile.release]
+strip = true
