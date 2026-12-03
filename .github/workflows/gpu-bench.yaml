@@ -64,6 +64,8 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends mesa-vulkan-drivers
           mkdir smoke && tar xzf gpu-bench-linux-x86_64.tar.gz -C smoke
           smoke/linux-x86_64/run.sh
+          grep -q 'probably a software renderer' smoke/linux-x86_64/results.txt
+          test "$(grep -c 'images/s, median' smoke/linux-x86_64/results.txt)" = 3
 
   windows:
     runs-on: windows-2025
@@ -106,7 +108,9 @@ jobs:
         shell: cmd
         run: |
           7z x -bd -osmoke gpu-bench-windows-x86_64.zip
-          smoke\windows-x86_64\run.cmd
+          call smoke\windows-x86_64\run.cmd
+          findstr /c:"probably a software renderer" smoke\windows-x86_64\results.txt || exit /b 1
+          find /c "images/s, median" smoke\windows-x86_64\results.txt | findstr /e ": 3" || exit /b 1
 
   checksums:
     needs: [linux, windows]
