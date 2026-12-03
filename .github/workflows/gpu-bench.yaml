@@ -1,0 +1,126 @@
+name: gpu-bench
+on: push
+
+permissions:
+  contents: read
+
+env:
+  OPENVINO_WHEELS: https://files.pythonhosted.org/packages
+  OPENVINO_LINUX: ec/3a/2a173ac1ad749ff0b041788eefc1ade0d410231fedfc43f77474f3b806cc/openvino-2026.4.1-22982-cp312-cp312-manylinux_2_28_x86_64.whl
+  OPENVINO_LINUX_SHA256: 6b4375c17ddcac83a5180349e2e2bb811185c261066e2a920659892d58ef0e3b
+  OPENVINO_WINDOWS: d0/44/66a61b7cfccea1dfa20e95a04b4157f07a0e4dc3f7e894b22a92abb8822b/openvino-2026.4.1-22982-cp312-cp312-win_amd64.whl
+  OPENVINO_WINDOWS_SHA256: 4e04316abff1b99e29b8cbd38deaef9bde4739eba216d982d4b3981e456ecd87
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends patchelf
+      - name: Build one gpu-bench per provider
+        run: |
+          for provider in webgpu openvino cuda; do
+            CARGO_TARGET_DIR=target-$provider RUSTFLAGS='-C link-arg=-Wl,-rpath,$ORIGIN' \
+              cargo build --release --locked --features "$provider"
+            out=dist/linux-x86_64/$provider
+            mkdir -p "$out"
+            cp target-$provider/release/gpu-bench "$out/"
+            cp -L target-$provider/release/*.so* "$out/" 2>/dev/null || true
+          done
+          # loaded only when TensorRT is requested, which gpu-bench doesn't do
+          rm dist/linux-x86_64/cuda/*tensorrt*
+      - name: Bundle the Vulkan loader, which some systems with Vulkan drivers lack
+        run: |
+          apt-get download libvulkan1
+          dpkg-deb -x libvulkan1_*.deb vulkan
+          cp -L vulkan/usr/lib/x86_64-linux-gnu/libvulkan.so.1 dist/linux-x86_64/webgpu/
+          cp vulkan/usr/share/doc/libvulkan1/copyright dist/linux-x86_64/webgpu/libvulkan1-copyright
+      - name: Bundle the OpenVINO runtime
+        run: |
+          curl -fsSL -o openvino.whl "$OPENVINO_WHEELS/$OPENVINO_LINUX"
+          echo "$OPENVINO_LINUX_SHA256  openvino.whl" | sha256sum -c
+          unzip -q openvino.whl 'openvino/libs/*'
+          cd openvino/libs
+          cp libopenvino.so.2641 libopenvino_onnx_frontend.so.2641 libopenvino_ir_frontend.so.2641 \
+            libopenvino_intel_cpu_plugin.so libopenvino_intel_gpu_plugin.so libopenvino_auto_plugin.so \
+            libopenvino_hetero_plugin.so libopenvino_auto_batch_plugin.so libtbb.so.12 libtbbbind_2_5.so.3 \
+            libtbbmalloc.so.2 libhwloc.so.15 cache.json ../../dist/linux-x86_64/openvino/
+      - name: Pack
+        run: |
+          # the libraries find each other next to the binary
+          for lib in dist/linux-x86_64/*/*.so*; do patchelf --set-rpath '$ORIGIN' "$lib"; done
+          cp run.sh README.md dist/linux-x86_64/
+          tar --owner=0 --group=0 --numeric-owner -czf gpu-bench-linux-x86_64.tar.gz -C dist linux-x86_64
+          tar tvzf gpu-bench-linux-x86_64.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: gpu-bench-linux-x86_64.tar.gz
+          if-no-files-found: error
+      # The runner has no GPU. Mesa's llvmpipe, a Vulkan driver that runs on the CPU, checks that a software renderer is
+      # reported and skipped.
+      - name: Smoke test
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends mesa-vulkan-drivers
+          mkdir smoke && tar xzf gpu-bench-linux-x86_64.tar.gz -C smoke
+          smoke/linux-x86_64/run.sh
+
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build one gpu-bench per provider
+        shell: bash
+        run: |
+          for provider in webgpu openvino cuda; do
+            CARGO_TARGET_DIR=target-$provider cargo build --release --locked --features "$provider"
+            out=dist/windows-x86_64/$provider
+            mkdir -p "$out"
+            cp target-$provider/release/gpu-bench.exe target-$provider/release/*.dll "$out/"
+          done
+          # loaded only when TensorRT is requested, which gpu-bench doesn't do
+          rm dist/windows-x86_64/cuda/*tensorrt*
+      - name: Bundle the OpenVINO runtime
+        shell: bash
+        run: |
+          curl -fsSL -o openvino.whl "$OPENVINO_WHEELS/$OPENVINO_WINDOWS"
+          echo "$OPENVINO_WINDOWS_SHA256  openvino.whl" | sha256sum -c
+          unzip -q openvino.whl 'openvino/libs/*'
+          cd openvino/libs
+          cp openvino.dll openvino_onnx_frontend.dll openvino_ir_frontend.dll openvino_intel_cpu_plugin.dll \
+            openvino_intel_gpu_plugin.dll openvino_auto_plugin.dll openvino_hetero_plugin.dll \
+            openvino_auto_batch_plugin.dll tbb12.dll tbbbind_2_5.dll tbbmalloc.dll cache.json \
+            ../../dist/windows-x86_64/openvino/
+      - name: Pack
+        shell: bash
+        run: |
+          cp run.cmd README.md dist/windows-x86_64/
+          cd dist && 7z a -bd ../gpu-bench-windows-x86_64.zip windows-x86_64 && cd .. && 7z l gpu-bench-windows-x86_64.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: gpu-bench-windows-x86_64.zip
+          if-no-files-found: error
+      # The runner has no GPU, so Dawn falls back to Windows' WARP software renderer, which must be reported and skipped.
+      - name: Smoke test
+        shell: cmd
+        run: |
+          7z x -bd -osmoke gpu-bench-windows-x86_64.zip
+          smoke\windows-x86_64\run.cmd
+
+  checksums:
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: sha256sum gpu-bench-* | tee SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gpu-bench
+          path: |
+            gpu-bench-linux-x86_64.tar.gz
+            gpu-bench-windows-x86_64.zip
+            SHA256SUMS
+          if-no-files-found: error

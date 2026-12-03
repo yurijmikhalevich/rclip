@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs each gpu-bench in this folder and saves everything it prints to results.txt.
+# Downloads rclip's visual model (337 MB) on the first run; each gpu-bench checks its SHA-256.
+cd "$(dirname "$0")" || exit 1
+if [ ! -f visual.onnx ]; then
+  curl -fL -o visual.onnx.part \
+    https://huggingface.co/yurijmikhalevich/rclip-models/resolve/17b9d07433aad73f70d338d8a1c7a4cef83887e0/ViT-B-32-256-datacomp_s34b_b86k/visual.onnx &&
+    mv visual.onnx.part visual.onnx || exit 1
+fi
+echo "This takes about 10 minutes. Everything printed is also saved to results.txt."
+for provider in webgpu openvino cuda; do
+  echo "== $provider"
+  "./$provider/gpu-bench" visual.onnx
+done 2>&1 | tee results.txt

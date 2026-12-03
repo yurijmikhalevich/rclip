@@ -11,7 +11,11 @@ cuda = ["ort/cuda"]
 [dependencies]
 ash = { version = "0.38", default-features = false, features = ["loaded", "debug"] }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "copy-dylibs", "tls-rustls"] }
+sha2 = "0.10"
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Win32_Graphics_Dxgi"] }
 
 [profile.release]
 strip = true

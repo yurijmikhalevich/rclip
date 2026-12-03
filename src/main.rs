@@ -1,26 +1,33 @@
 //! Times rclip's visual model on the CPU and on the GPU providers picked at build time, on the same inputs.
 //! The configurations take turns in rounds, so that warming up, throttling, or background load affects them alike.
 //! Usage: gpu-bench <path to visual.onnx>
+use std::io::Read;
 use std::time::{Duration, Instant};
 
 use ort::ep::ExecutionProviderDispatch;
 use ort::session::Session;
 use ort::value::Tensor;
+use sha2::{Digest, Sha256};
 
 const IMAGE: usize = 3 * 256 * 256;
-const MODEL_URL: &str =
-  "https://huggingface.co/yurijmikhalevich/rclip-models/resolve/main/ViT-B-32-256-datacomp_s34b_b86k/visual.onnx";
+const MODEL_URL: &str = "https://huggingface.co/yurijmikhalevich/rclip-models/resolve/17b9d07433aad73f70d338d8a1c7a4cef83887e0/ViT-B-32-256-datacomp_s34b_b86k/visual.onnx";
+const MODEL_SHA256: &str = "3f7e6f94e5a34bc7ee8aba84aec0f963f56974ab405fbcd334c8e1c3f832bd2c";
+const GPU_BATCHES: &[usize] = &[8, 32, 128];
 const ROUNDS: usize = 3;
 /// Each configuration runs for at least this long, and at least `MIN_BATCHES` batches, in each round, so that a slow
 /// CPU's rate rests on more than a batch or two.
 const ROUND: Duration = Duration::from_secs(10);
 const MIN_BATCHES: usize = 3;
+/// A GPU configuration this many times slower than the CPU is probably a software renderer, such as Windows' WARP or
+/// Mesa's llvmpipe; it is reported but not timed further, since that would take many minutes.
+const SOFTWARE_SLOWDOWN: f64 = 4.0;
 
 struct Config {
   name: String,
   session: usize,
   batch: usize,
   rates: Vec<f64>,
+  error: Option<String>,
 }
 
 fn main() {
@@ -29,10 +36,14 @@ fn main() {
     std::process::exit(2);
   };
   print_system();
+  if let Err(error) = check_model(&model) {
+    println!("{}", private(&error));
+    std::process::exit(1);
+  }
 
   let env = ort::init().with_name("gpu-bench").with_telemetry(false).build().expect("ONNX Runtime initializes");
   let mut state = 1u64;
-  let input: Vec<f32> = (0..32 * IMAGE)
+  let input: Vec<f32> = (0..GPU_BATCHES[GPU_BATCHES.len() - 1] * IMAGE)
     .map(|_| {
       state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
       ((state >> 40) as f32 / (1u64 << 24) as f32) * 4.0 - 2.0
@@ -40,13 +51,14 @@ fn main() {
     .collect();
   let threads = std::thread::available_parallelism().map_or(1, usize::from);
 
-  // Loads each provider and runs its first batches, which compile its kernels; the CPU's output is the reference.
+  // Loads each provider and runs two batches per batch size: the first compiles the provider's kernels, the second
+  // estimates its rate. The CPU's output is the reference, and its rate tells software renderers apart.
   let mut sessions = Vec::new();
   let mut configs = Vec::new();
-  let mut reference: Option<Vec<f32>> = None;
-  let mut providers = vec![("CPU (ONNX Runtime)", None, &[8][..])];
-  providers.extend(gpu_providers().into_iter().map(|(name, provider, batches)| (name, Some(provider), batches)));
-  for (name, provider, batches) in providers {
+  let mut reference: Option<(Vec<f32>, f64)> = None;
+  let mut providers = vec![("CPU (ONNX Runtime)", None, &[8][..], false)];
+  providers.extend(gpu_providers().into_iter().map(|(name, provider, batches, gpu)| (name, Some(provider), batches, gpu)));
+  for (name, provider, batches, gpu) in providers {
     let started = Instant::now();
     let load = || -> ort::Result<Session> {
       Session::builder(&env)?
@@ -57,7 +69,7 @@ fn main() {
     let mut session = match load() {
       Ok(session) => session,
       Err(error) => {
-        println!("{name}: unavailable: {error}");
+        println!("{name}: unavailable: {}", private(&error.to_string()));
         continue;
       }
     };
@@ -65,61 +77,91 @@ fn main() {
     let mut usable = Vec::new();
     for &batch in batches {
       let started = Instant::now();
-      match run(&mut session, &input, batch) {
-        Ok(output) => {
-          let first = started.elapsed();
-          let agreement = match &reference {
-            Some(reference) => format!(", min cosine to CPU {:.5}", cosine(&output[..8 * 512], reference)),
-            None => {
-              reference = Some(output[..8 * 512].to_vec());
-              String::new()
-            }
-          };
-          println!("{name}, batch {batch}: loaded in {:.1} s, first batch {:.1} s{agreement}", load.as_secs_f64(), first.as_secs_f64());
-          usable.push(batch);
+      let output = run(&mut session, &input, batch);
+      let first = started.elapsed();
+      let started = Instant::now();
+      let output = output.and_then(|output| run(&mut session, &input, batch).map(|_| output));
+      let output = match output {
+        Ok(output) => output,
+        Err(error) => {
+          println!("{name}, batch {batch}: failed: {}", private(&error.to_string()));
+          continue;
         }
-        Err(error) => println!("{name}, batch {batch}: failed: {error}"),
+      };
+      let rate = batch as f64 / started.elapsed().as_secs_f64();
+      let summary = format!("{name}, batch {batch}: loaded in {:.1} s, first batch {:.1} s", load.as_secs_f64(), first.as_secs_f64());
+      let Some((reference, cpu_rate)) = &reference else {
+        println!("{summary}");
+        reference = Some((output[..8 * 512].to_vec(), rate));
+        usable.push(batch);
+        continue;
+      };
+      println!("{summary}, min cosine to CPU {:.5}", cosine(&output[..8 * 512], reference));
+      if gpu && rate * SOFTWARE_SLOWDOWN < *cpu_rate {
+        println!(
+          "{name}, batch {batch}: {rate:.2} images/s, {:.0}x slower than the CPU; probably a software renderer, so not timed further",
+          cpu_rate / rate
+        );
+        break;
       }
+      usable.push(batch);
     }
     if !usable.is_empty() {
-      configs.extend(usable.into_iter().map(|batch| Config { name: format!("{name}, batch {batch}"), session: sessions.len(), batch, rates: Vec::new() }));
+      configs.extend(usable.into_iter().map(|batch| Config {
+        name: format!("{name}, batch {batch}"),
+        session: sessions.len(),
+        batch,
+        rates: Vec::new(),
+        error: None,
+      }));
       sessions.push(session);
     }
   }
 
   for round in 1..=ROUNDS {
     eprintln!("round {round} of {ROUNDS}");
-    for config in &mut configs {
+    for config in configs.iter_mut().filter(|config| config.error.is_none()) {
       let session = &mut sessions[config.session];
       let started = Instant::now();
       let mut images = 0;
       while started.elapsed() < ROUND || images < MIN_BATCHES * config.batch {
-        run(session, &input, config.batch).expect("a batch that ran once runs again");
+        if let Err(error) = run(session, &input, config.batch) {
+          config.error = Some(format!("failed in round {round}: {}", private(&error.to_string())));
+          break;
+        }
         images += config.batch;
       }
-      config.rates.push(images as f64 / started.elapsed().as_secs_f64());
+      if config.error.is_none() {
+        config.rates.push(images as f64 / started.elapsed().as_secs_f64());
+      }
     }
   }
-  println!("images/s, median of {ROUNDS} rounds of {} s (min–max):", ROUND.as_secs());
+  println!("images/s, median of {ROUNDS} rounds of at least {} s (min–max):", ROUND.as_secs());
   for mut config in configs {
+    if let Some(error) = config.error {
+      println!("  {}: {error}", config.name);
+      continue;
+    }
     config.rates.sort_by(f64::total_cmp);
     let (min, max) = (config.rates[0], config.rates[config.rates.len() - 1]);
     println!("  {}: {:.1} ({min:.1}–{max:.1})", config.name, config.rates[config.rates.len() / 2]);
   }
 }
 
-fn gpu_providers() -> Vec<(&'static str, ExecutionProviderDispatch, &'static [usize])> {
+/// The name, the provider, its batch sizes, and whether it runs on a GPU.
+fn gpu_providers() -> Vec<(&'static str, ExecutionProviderDispatch, &'static [usize], bool)> {
   #[allow(unused_mut)]
-  let mut providers: Vec<(&'static str, ExecutionProviderDispatch, &'static [usize])> = Vec::new();
+  let mut providers: Vec<(&'static str, ExecutionProviderDispatch, &'static [usize], bool)> = Vec::new();
   #[cfg(feature = "webgpu")]
-  providers.push(("WebGPU (Dawn)", ort::ep::WebGPU::default().build().error_on_failure(), &[8, 32]));
+  providers.push(("WebGPU (Dawn)", ort::ep::WebGPU::default().build().error_on_failure(), GPU_BATCHES, true));
   #[cfg(feature = "openvino")]
   {
-    providers.push(("OpenVINO GPU", ort::ep::OpenVINO::default().with_device_type("GPU").build().error_on_failure(), &[8, 32]));
-    providers.push(("OpenVINO CPU", ort::ep::OpenVINO::default().with_device_type("CPU").build().error_on_failure(), &[8]));
+    let openvino = |device: &str| ort::ep::OpenVINO::default().with_device_type(device).build().error_on_failure();
+    providers.push(("OpenVINO GPU", openvino("GPU"), GPU_BATCHES, true));
+    providers.push(("OpenVINO CPU", openvino("CPU"), &[8], false));
   }
   #[cfg(feature = "cuda")]
-  providers.push(("CUDA", ort::ep::CUDA::default().build().error_on_failure(), &[8, 32]));
+  providers.push(("CUDA", ort::ep::CUDA::default().build().error_on_failure(), GPU_BATCHES, true));
   providers
 }
 
@@ -127,6 +169,38 @@ fn run(session: &mut Session, input: &[f32], batch: usize) -> ort::Result<Vec<f3
   let tensor = Tensor::from_array(([batch as i64, 3, 256, 256], input[..batch * IMAGE].to_vec()))?;
   let outputs = session.run(ort::inputs![tensor])?;
   Ok(outputs[0].try_extract_tensor::<f32>()?.1.to_vec())
+}
+
+fn check_model(path: &str) -> Result<(), String> {
+  let mut file = std::fs::File::open(path).map_err(|error| format!("cannot open {path}: {error}"))?;
+  let mut hasher = Sha256::new();
+  let mut buffer = vec![0; 1 << 20];
+  loop {
+    let read = file.read(&mut buffer).map_err(|error| format!("cannot read {path}: {error}"))?;
+    if read == 0 {
+      break;
+    }
+    hasher.update(&buffer[..read]);
+  }
+  let digest: String = hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+  if digest == MODEL_SHA256 {
+    Ok(())
+  } else {
+    Err(format!("{path} is not the expected model (SHA-256 {digest}); delete it and download it again from {MODEL_URL}"))
+  }
+}
+
+/// Replaces the folders that may contain the user's name, so that the results can be shared as they are.
+fn private(text: &str) -> String {
+  let mut text = text.to_string();
+  let bundle = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.to_path_buf()));
+  let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(std::path::PathBuf::from);
+  for (folder, replacement) in [(bundle, "."), (home, "~")] {
+    if let Some(folder) = folder.filter(|folder| folder.as_os_str().len() > 1) {
+      text = text.replace(&*folder.to_string_lossy(), replacement);
+    }
+  }
+  text
 }
 
 fn cosine(a: &[f32], b: &[f32]) -> f64 {
@@ -153,7 +227,31 @@ fn print_system() {
   );
   println!("CPU: {cpu}, {} threads, {:.0} GB RAM", system.cpus().len(), system.total_memory() as f64 / 1e9);
   for gpu in vulkan_gpus() {
-    println!("GPU: {gpu}");
+    println!("GPU (Vulkan): {gpu}");
+  }
+  #[cfg(windows)]
+  for adapter in dxgi_adapters() {
+    println!("GPU (DXGI): {adapter}");
+  }
+}
+
+/// The adapters Direct3D, which Dawn uses on Windows, can run on, including Windows' WARP software renderer.
+#[cfg(windows)]
+fn dxgi_adapters() -> Vec<String> {
+  use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1};
+  // SAFETY: plain DXGI calls; each adapter is released when dropped.
+  unsafe {
+    let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return vec!["none found: DXGI is unavailable".into()] };
+    (0..)
+      .map_while(|index| factory.EnumAdapters1(index).ok())
+      .filter_map(|adapter| adapter.GetDesc1().ok())
+      .map(|desc| {
+        let end = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+        let name = String::from_utf16_lossy(&desc.Description[..end]);
+        let software = if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 { ", software" } else { "" };
+        format!("{name} ({} MB dedicated memory{software})", desc.DedicatedVideoMemory / (1 << 20))
+      })
+      .collect()
   }
 }
 
