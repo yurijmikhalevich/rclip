@@ -101,13 +101,14 @@ fn bench(model: &str, gpu_providers: Vec<Provider>) {
       continue;
     }
     let started = Instant::now();
-    let load = || -> ort::Result<Session> {
+    let load_session = || -> ort::Result<Session> {
       Session::builder(&env)?
         .with_intra_threads(threads)?
         .with_execution_providers(provider.clone().into_iter().collect::<Vec<_>>())?
         .commit_from_file(model)
     };
-    let session = load();
+    let session = load_session();
+    let load = started.elapsed();
     let mut session = match session {
       Ok(session) => session,
       Err(error) => {
@@ -123,7 +124,6 @@ fn bench(model: &str, gpu_providers: Vec<Provider>) {
     if let Some(provider) = &provider {
       println!("{name}: {}", placement(&env, model, provider));
     }
-    let load = started.elapsed();
     let mut usable = Vec::new();
     let mut rate = None;
     let mut matches_cpu = true;
