@@ -4,7 +4,10 @@
 # dependencies = [
 #   "coremltools>=9.0,<10 ; sys_platform != 'win32'",
 #   "huggingface-hub>=1.9.0,<2",
-#   "numpy~=2.5.3",
+#   # coremltools 9.0 fails to convert the model with NumPy 2.4 and newer
+#   "numpy~=2.3.5",
+#   # torch's ONNX exporter needs it
+#   "onnx~=1.23.2",
 #   # the version rclip ships, which the script checks the exported model with
 #   "onnxruntime==1.31.0",
 #   "open_clip_torch>=3.2.0,<4",
