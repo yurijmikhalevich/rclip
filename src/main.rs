@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 const IMAGE: usize = 3 * 256 * 256;
 const MODEL_URL: &str = "https://huggingface.co/yurijmikhalevich/rclip-models/resolve/17b9d07433aad73f70d338d8a1c7a4cef83887e0/ViT-B-32-256-datacomp_s34b_b86k/visual.onnx";
 const MODEL_SHA256: &str = "3f7e6f94e5a34bc7ee8aba84aec0f963f56974ab405fbcd334c8e1c3f832bd2c";
-const GPU_BATCHES: &[usize] = &[8, 32, 128];
+const GPU_BATCHES: &[usize] = &[8, 32, 64, 128, 256, 512];
 const ROUNDS: usize = 3;
 /// Each configuration runs for at least this long, and at least `MIN_BATCHES` batches, in each round, so that a slow
 /// CPU's rate rests on more than a batch or two.

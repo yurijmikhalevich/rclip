@@ -4,7 +4,7 @@ Measures how fast a computer runs the image model of [rclip](https://github.com/
 
 ## Running it
 
-Takes about 10 minutes and downloads rclip's model (337 MB) on the first run.
+Takes about 15 minutes and downloads rclip's model (337 MB) on the first run.
 
 - **Linux (x86-64):** extract `gpu-bench-linux-x86_64.tar.gz` and run `linux-x86_64/run.sh`.
 - **Windows (x86-64):** extract `gpu-bench-windows-x86_64.zip` and run `windows-x86_64\run.cmd`. The programs aren't signed, so Windows may say "Windows protected your PC"; choose "More info", then "Run anyway". To avoid the prompt for every file, unblock the zip before extracting it (right-click it, Properties, Unblock).
@@ -29,7 +29,7 @@ A backend it can't use shows as "unavailable" with the reason, which doesn't mea
 
 ## What it measures
 
-Each program loads the model with ONNX Runtime on the CPU and with one GPU backend, checks that the GPU's results match the CPU's, then times each configuration three times for at least 10 seconds, taking turns, and reports the median images per second. GPUs are timed at batches of 8, 32, and 128 images. Reading and decoding photos, which rclip also does when indexing, isn't measured.
+Each program loads the model with ONNX Runtime on the CPU and with one GPU backend, checks that the GPU's results match the CPU's, then times each configuration three times for at least 10 seconds, taking turns, and reports the median images per second. GPUs are timed at batches of 8, 32, 64, 128, 256, and 512 images; a batch too large for the GPU's memory shows as failed. Reading and decoding photos, which rclip also does when indexing, isn't measured.
 
 ## Building
 
