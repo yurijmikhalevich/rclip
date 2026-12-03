@@ -6,4 +6,3 @@ These entries are the highlights shown above the full list of pull requests, so 
 - Order the entries from most to least significant.
 - Write each one as a short sentence for users, not developers, in the present tense.
 - Don't use categories or tags.
-- Don't credit authors in the description.
