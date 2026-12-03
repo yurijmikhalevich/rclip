@@ -7,7 +7,7 @@ if [ ! -f visual.onnx ]; then
     https://huggingface.co/yurijmikhalevich/rclip-models/resolve/17b9d07433aad73f70d338d8a1c7a4cef83887e0/ViT-B-32-256-datacomp_s34b_b86k/visual.onnx &&
     mv visual.onnx.part visual.onnx || exit 1
 fi
-echo "This takes about 15 minutes. Everything printed is also saved to results.txt."
+echo "This takes about 15 minutes, plus a few minutes for each additional GPU. Everything printed is also saved to results.txt."
 for provider in webgpu openvino cuda; do
   echo "== $provider"
   "./$provider/gpu-bench" visual.onnx

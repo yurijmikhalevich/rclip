@@ -1,6 +1,8 @@
 //! Times rclip's visual model on the CPU and on the GPU providers picked at build time, on the same inputs.
 //! The configurations take turns in rounds, so that warming up, throttling, or background load affects them alike.
 //! Usage: gpu-bench <path to visual.onnx>
+//! A WebGPU build reruns itself with `low-power` as the second argument on systems with several GPUs, since ONNX
+//! Runtime picks one GPU per process.
 use std::io::Read;
 use std::time::{Duration, Instant};
 
@@ -22,6 +24,18 @@ const MIN_BATCHES: usize = 3;
 /// Mesa's llvmpipe; it is reported but not timed further, since that would take many minutes.
 const SOFTWARE_SLOWDOWN: f64 = 4.0;
 
+/// GPUs past the first that a provider tries by number; a missing one fails silently.
+#[cfg(any(feature = "openvino", feature = "cuda"))]
+const MORE_GPUS: usize = 3;
+
+struct Provider {
+  name: String,
+  provider: Option<ExecutionProviderDispatch>,
+  batches: &'static [usize],
+  gpu: bool,
+  optional: bool,
+}
+
 struct Config {
   name: String,
   session: usize,
@@ -35,7 +49,8 @@ fn main() {
     eprintln!("usage: gpu-bench <path to visual.onnx>\ndownload the model from {MODEL_URL}");
     std::process::exit(2);
   };
-  print_system();
+  let low_power = std::env::args().nth(2).is_some_and(|argument| argument == "low-power");
+  let gpus = print_system();
   if let Err(error) = check_model(&model) {
     println!("{}", private(&error));
     std::process::exit(1);
@@ -56,9 +71,10 @@ fn main() {
   let mut sessions = Vec::new();
   let mut configs = Vec::new();
   let mut reference: Option<(Vec<f32>, f64)> = None;
-  let mut providers = vec![("CPU (ONNX Runtime)", None, &[8][..], false)];
-  providers.extend(gpu_providers().into_iter().map(|(name, provider, batches, gpu)| (name, Some(provider), batches, gpu)));
-  for (name, provider, batches, gpu) in providers {
+  let mut providers =
+    vec![Provider { name: "CPU (ONNX Runtime)".into(), provider: None, batches: &[8], gpu: false, optional: false }];
+  providers.extend(gpu_providers(low_power));
+  for Provider { name, provider, batches, gpu, optional } in providers {
     let started = Instant::now();
     let load = || -> ort::Result<Session> {
       Session::builder(&env)?
@@ -68,6 +84,7 @@ fn main() {
     };
     let mut session = match load() {
       Ok(session) => session,
+      Err(_) if optional => continue,
       Err(error) => {
         println!("{name}: unavailable: {}", private(&error.to_string()));
         continue;
@@ -146,22 +163,46 @@ fn main() {
     let (min, max) = (config.rates[0], config.rates[config.rates.len() - 1]);
     println!("  {}: {:.1} ({min:.1}–{max:.1})", config.name, config.rates[config.rates.len() / 2]);
   }
+  if cfg!(feature = "webgpu") && !low_power && gpus > 1 {
+    println!("== webgpu, low-power");
+    let status = std::process::Command::new(std::env::current_exe().expect("gpu-bench knows its path"))
+      .args([&model, "low-power"])
+      .status();
+    if !status.as_ref().is_ok_and(|status| status.success()) {
+      println!("the low-power run failed: {status:?}");
+    }
+  }
 }
 
-/// The name, the provider, its batch sizes, and whether it runs on a GPU.
-fn gpu_providers() -> Vec<(&'static str, ExecutionProviderDispatch, &'static [usize], bool)> {
+fn gpu_providers(low_power: bool) -> Vec<Provider> {
+  let gpu = |name: String, provider: ExecutionProviderDispatch, optional: bool| Provider {
+    name,
+    provider: Some(provider.error_on_failure()),
+    batches: GPU_BATCHES,
+    gpu: true,
+    optional,
+  };
   #[allow(unused_mut)]
-  let mut providers: Vec<(&'static str, ExecutionProviderDispatch, &'static [usize], bool)> = Vec::new();
+  let mut providers = Vec::new();
   #[cfg(feature = "webgpu")]
-  providers.push(("WebGPU (Dawn)", ort::ep::WebGPU::default().build().error_on_failure(), GPU_BATCHES, true));
+  {
+    use ort::ep::ArbitrarilyConfigurableExecutionProvider;
+    let power = if low_power { "low-power" } else { "high-performance" };
+    let webgpu = ort::ep::WebGPU::default().with_arbitrary_config("powerPreference", power).build();
+    providers.push(gpu(format!("WebGPU (Dawn), {power}"), webgpu, false));
+  }
   #[cfg(feature = "openvino")]
   {
-    let openvino = |device: &str| ort::ep::OpenVINO::default().with_device_type(device).build().error_on_failure();
-    providers.push(("OpenVINO GPU", openvino("GPU"), GPU_BATCHES, true));
-    providers.push(("OpenVINO CPU", openvino("CPU"), &[8], false));
+    let openvino = |device: &str| ort::ep::OpenVINO::default().with_device_type(device).build();
+    providers.extend((0..=MORE_GPUS).map(|index| gpu(format!("OpenVINO GPU.{index}"), openvino(&format!("GPU.{index}")), index > 0)));
+    let cpu = openvino("CPU").error_on_failure();
+    providers.push(Provider { name: "OpenVINO CPU".into(), provider: Some(cpu), batches: &[8], gpu: false, optional: false });
   }
   #[cfg(feature = "cuda")]
-  providers.push(("CUDA", ort::ep::CUDA::default().build().error_on_failure(), GPU_BATCHES, true));
+  providers.extend(
+    (0..=MORE_GPUS).map(|index| gpu(format!("CUDA, GPU {index}"), ort::ep::CUDA::default().with_device_id(index as i32).build(), index > 0)),
+  );
+  let _ = low_power;
   providers
 }
 
@@ -214,7 +255,8 @@ fn cosine(a: &[f32], b: &[f32]) -> f64 {
     .fold(1.0, f64::min)
 }
 
-fn print_system() {
+/// Prints the hardware and returns how many GPUs it has, not counting software renderers.
+fn print_system() -> usize {
   let system = sysinfo::System::new_with_specifics(
     sysinfo::RefreshKind::nothing().with_cpu(sysinfo::CpuRefreshKind::nothing()).with_memory(sysinfo::MemoryRefreshKind::nothing().with_ram()),
   );
@@ -226,53 +268,67 @@ fn print_system() {
     sysinfo::System::os_version().unwrap_or_default()
   );
   println!("CPU: {cpu}, {} threads, {:.0} GB RAM", system.cpus().len(), system.total_memory() as f64 / 1e9);
-  for gpu in vulkan_gpus() {
+  let (gpus, hardware) = vulkan_gpus();
+  for gpu in gpus {
     println!("GPU (Vulkan): {gpu}");
   }
   #[cfg(windows)]
-  for adapter in dxgi_adapters() {
-    println!("GPU (DXGI): {adapter}");
-  }
+  let hardware = {
+    let (adapters, hardware) = dxgi_adapters();
+    for adapter in adapters {
+      println!("GPU (DXGI): {adapter}");
+    }
+    hardware
+  };
+  hardware
 }
 
 /// The adapters Direct3D, which Dawn uses on Windows, can run on, including Windows' WARP software renderer.
 #[cfg(windows)]
-fn dxgi_adapters() -> Vec<String> {
+fn dxgi_adapters() -> (Vec<String>, usize) {
   use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1};
   // SAFETY: plain DXGI calls; each adapter is released when dropped.
   unsafe {
-    let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return vec!["none found: DXGI is unavailable".into()] };
-    (0..)
-      .map_while(|index| factory.EnumAdapters1(index).ok())
-      .filter_map(|adapter| adapter.GetDesc1().ok())
+    let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return (vec!["none found: DXGI is unavailable".into()], 0) };
+    let adapters: Vec<_> =
+      (0..).map_while(|index| factory.EnumAdapters1(index).ok()).filter_map(|adapter| adapter.GetDesc1().ok()).collect();
+    // Microsoft's own adapters are WARP, even the one without the software flag
+    let hardware = adapters.iter().filter(|desc| desc.VendorId != 0x1414).count();
+    let adapters = adapters
+      .iter()
       .map(|desc| {
         let end = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
         let name = String::from_utf16_lossy(&desc.Description[..end]);
         let software = if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 { ", software" } else { "" };
         format!("{name} ({} MB dedicated memory{software})", desc.DedicatedVideoMemory / (1 << 20))
       })
-      .collect()
+      .collect();
+    (adapters, hardware)
   }
 }
 
-fn vulkan_gpus() -> Vec<String> {
+fn vulkan_gpus() -> (Vec<String>, usize) {
   use ash::vk;
   // SAFETY: plain Vulkan calls with valid arguments; the instance is destroyed after its last use.
   unsafe {
     let entry = match ash::Entry::load() {
       Ok(entry) => entry,
-      Err(_) => return vec!["none found: no Vulkan loader".into()],
+      Err(_) => return (vec!["none found: no Vulkan loader".into()], 0),
     };
     let instance = match entry.create_instance(&vk::InstanceCreateInfo::default(), None) {
       Ok(instance) => instance,
-      Err(error) => return vec![format!("none found: Vulkan has no driver ({error})")],
+      Err(error) => return (vec![format!("none found: Vulkan has no driver ({error})")], 0),
     };
-    let gpus = instance
+    let devices: Vec<_> = instance
       .enumerate_physical_devices()
       .unwrap_or_default()
       .into_iter()
-      .map(|device| {
-        let properties = instance.get_physical_device_properties(device);
+      .map(|device| instance.get_physical_device_properties(device))
+      .collect();
+    let hardware = devices.iter().filter(|properties| properties.device_type != vk::PhysicalDeviceType::CPU).count();
+    let gpus = devices
+      .iter()
+      .map(|properties| {
         let name = properties.device_name_as_c_str().map_or("?".into(), |name| name.to_string_lossy().into_owned());
         let version = properties.api_version;
         format!(
@@ -285,7 +341,7 @@ fn vulkan_gpus() -> Vec<String> {
       })
       .collect();
     instance.destroy_instance(None);
-    gpus
+    (gpus, hardware)
   }
 }
 
