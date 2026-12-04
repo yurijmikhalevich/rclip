@@ -6,7 +6,8 @@ runs:
   steps:
     - id: image
       shell: bash
-      run: echo "name=$ImageOS" >> "$GITHUB_OUTPUT"
+      # the manylinux containers set AUDITWHEEL_PLAT
+      run: echo "name=${AUDITWHEEL_PLAT:-$ImageOS}" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@v6
       id: cache
       with:
@@ -16,8 +17,10 @@ runs:
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends ninja-build
+        if ! command -v ninja > /dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build
+        fi
         scripts/build_onnxruntime.sh "$RUNNER_TEMP/onnxruntime"
     - shell: bash
       run: echo "ORT_LIB_LOCATION=$RUNNER_TEMP/onnxruntime" >> "$GITHUB_ENV"
