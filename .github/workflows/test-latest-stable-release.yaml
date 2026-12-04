@@ -44,9 +44,6 @@ jobs:
         # shared with other GitHub-hosted runners and fails the tests with HTTP 429.
         env:
           HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
-        with:
-          python: ${{ matrix.python }}
-          force-bash: true
 
   brew:
     needs: get_last_release_tag
