@@ -37,7 +37,8 @@ It also prints, to check what rclip could rely on:
 
 - the adapter Dawn picks when asked for the fastest GPU, the most power-efficient one, and a software renderer, with the type Dawn reports for it;
 - which operators of the model ONNX Runtime places on the GPU and which on the CPU;
-- the speed of WebGPU on a Dawn device gpu-bench creates itself and hands to ONNX Runtime, with the settings ONNX Runtime gives its own, as rclip could to pick the GPU, next to WebGPU on ONNX Runtime's own device.
+- the speed of WebGPU on a Dawn device gpu-bench creates itself and hands to ONNX Runtime, with the settings ONNX Runtime gives its own, as rclip could to pick the GPU, next to WebGPU on ONNX Runtime's own device;
+- on Windows, the same with shaders compiled by Windows' own FXC instead of DXC, which ships as `dxcompiler.dll`.
 
 ## Building
 

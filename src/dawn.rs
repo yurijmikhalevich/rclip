@@ -128,11 +128,18 @@ const DAWN_TOGGLES_DESCRIPTOR: u32 = 0x0005_000A;
 const FEATURE_LEVEL_CORE: u32 = 2;
 const TIMED_WAIT_ANY: u32 = 1;
 const MICROSOFT: u32 = 0x1414;
+const DAWN_FEATURES: u32 = 0x0005_0000;
+/// Dawn's features for sharing textures, fences, and buffers with other graphics APIs, by their offset from
+/// `DAWN_FEATURES`
+const SHARED_MEMORY_FEATURES: [u32; 21] =
+  [29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 53, 56, 57, 66, 67, 68];
 // The toggles ONNX Runtime 1.31 sets on its adapter and device, in its library's order, so that a device gpu-bench
 // creates runs like ONNX Runtime's own. It also names decompose_uniform_buffers, which is left out, as whether it
 // enables or disables it is unknown.
-const ADAPTER_TOGGLES: [&std::ffi::CStr; 2] = [c"use_dxc", c"allow_unsafe_apis"];
-const DEVICE_TOGGLES: [&std::ffi::CStr; 3] = [c"skip_validation", c"d3d_disable_ieee_strictness", c"disable_robustness"];
+const USE_DXC: &std::ffi::CStr = c"use_dxc";
+const ALLOW_UNSAFE_APIS: &std::ffi::CStr = c"allow_unsafe_apis";
+const DEVICE_TOGGLES: [&std::ffi::CStr; 3] =
+  [c"skip_validation", c"d3d_disable_ieee_strictness", c"disable_robustness"];
 const DISABLED_DEVICE_TOGGLES: [&std::ffi::CStr; 2] = [c"lazy_clear_resource_on_first_use", c"timestamp_quantization"];
 /// The backend ONNX Runtime asks Dawn for on each system.
 const BACKEND: u32 = if cfg!(windows) {
@@ -153,30 +160,34 @@ pub struct Adapter {
   adapter: *mut c_void,
 }
 
-/// A Dawn instance, which also gives ONNX Runtime its devices. Neither is ever released, since ONNX Runtime sessions
-/// use them until the process ends.
-pub struct Dawn(*mut c_void);
+/// A Dawn instance, which also gives ONNX Runtime its devices, and whether its D3D12 adapters compile shaders with DXC
+/// rather than Windows' own FXC. Neither is ever released, since ONNX Runtime sessions use them until the process ends.
+pub struct Dawn {
+  instance: *mut c_void,
+  dxc: bool,
+}
 
 impl Dawn {
-  pub fn new() -> Option<Self> {
+  pub fn new(dxc: bool) -> Option<Self> {
+    let (enabled, disabled) = adapter_toggles(dxc);
+    let toggles = TogglesDescriptor::new(&enabled, &disabled);
     // ONNX Runtime waits on its GPU work with timeouts, which an instance allows only with this feature
-    let toggles = ADAPTER_TOGGLES.map(|toggle| toggle.as_ptr());
-    let toggles = TogglesDescriptor::new(&toggles, &[]);
-    let descriptor =
-      InstanceDescriptor { next: &toggles, feature_count: 1, features: &TIMED_WAIT_ANY, limits: null() };
+    let descriptor = InstanceDescriptor { next: &toggles, feature_count: 1, features: &TIMED_WAIT_ANY, limits: null() };
     // SAFETY: a valid descriptor that outlives the call
     let instance = unsafe { wgpuCreateInstance(&descriptor) };
-    (!instance.is_null()).then_some(Self(instance))
+    (!instance.is_null()).then_some(Self { instance, dxc })
   }
 
   /// The adapter Dawn picks for a power preference, or the fallback (software) adapter.
   pub fn adapter(&self, low_power: bool, fallback: bool) -> Option<Adapter> {
     extern "C" fn found(status: u32, adapter: *mut c_void, _: StringView, found: *mut c_void, _: *mut c_void) {
       // SAFETY: `found` points at the boxed `Option` below, which is freed only after the request completes
-      unsafe { *found.cast::<Option<*mut c_void>>() = Some(if status == SUCCESS { adapter } else { std::ptr::null_mut() }) };
+      unsafe {
+        *found.cast::<Option<*mut c_void>>() = Some(if status == SUCCESS { adapter } else { std::ptr::null_mut() })
+      };
     }
-    let toggles = ADAPTER_TOGGLES.map(|toggle| toggle.as_ptr());
-    let toggles = TogglesDescriptor::new(&toggles, &[]);
+    let (enabled, disabled) = adapter_toggles(self.dxc);
+    let toggles = TogglesDescriptor::new(&enabled, &disabled);
     let options = RequestAdapterOptions {
       next: &toggles,
       feature_level: FEATURE_LEVEL_CORE,
@@ -196,8 +207,9 @@ impl Dawn {
     // SAFETY: valid arguments; the callback runs within WaitAny. If the wait times out, the result stays allocated, as
     // Dawn may still write it.
     let adapter = unsafe {
-      let mut wait = FutureWaitInfo { future: wgpuInstanceRequestAdapter(self.0, &options, callback), completed: 0 };
-      wgpuInstanceWaitAny(self.0, 1, &mut wait, 30_000_000_000);
+      let mut wait =
+        FutureWaitInfo { future: wgpuInstanceRequestAdapter(self.instance, &options, callback), completed: 0 };
+      wgpuInstanceWaitAny(self.instance, 1, &mut wait, 30_000_000_000);
       if wait.completed == 0 {
         return None;
       }
@@ -218,7 +230,8 @@ impl Dawn {
         }
         String::from_utf8_lossy(std::slice::from_raw_parts(view.data.cast(), view.length)).into_owned()
       };
-      let name = [info.device, info.description].into_iter().map(text).find(|name| !name.is_empty()).unwrap_or_default();
+      let name =
+        [info.device, info.description].into_iter().map(text).find(|name| !name.is_empty()).unwrap_or_default();
       let kind = match info.adapter_type {
         1 => "discrete GPU",
         2 => "integrated GPU",
@@ -240,13 +253,19 @@ impl Dawn {
         info.device_id,
         text(info.description)
       );
-      let adapter = Adapter { description, software: info.adapter_type == 3 || info.vendor_id == MICROSOFT, id: (info.vendor_id, info.device_id), adapter };
+      let adapter = Adapter {
+        description,
+        software: info.adapter_type == 3 || info.vendor_id == MICROSOFT,
+        id: (info.vendor_id, info.device_id),
+        adapter,
+      };
       wgpuAdapterInfoFreeMembers(info);
       Some(adapter)
     }
   }
 
-  /// A device on `adapter` with all its features and limits and ONNX Runtime's toggles, and this instance, as the
+  /// A device on `adapter` with all its features but the ones for sharing memory with other APIs, which Dawn partly
+  /// refuses together, and its limits and ONNX Runtime's toggles, and this instance, as the
   /// addresses ONNX Runtime takes them by.
   pub fn device(&self, adapter: &Adapter) -> Option<(usize, usize)> {
     // SAFETY: a valid adapter; the limits buffer is larger than this Dawn's limits struct, and starts with an unset
@@ -258,19 +277,34 @@ impl Dawn {
       if wgpuAdapterGetLimits(adapter.adapter, limits.as_mut_ptr().cast()) != SUCCESS {
         return None;
       }
+      let features: Vec<u32> = std::slice::from_raw_parts(features.features, features.count)
+        .iter()
+        .copied()
+        .filter(|feature| {
+          !feature.checked_sub(DAWN_FEATURES).is_some_and(|feature| SHARED_MEMORY_FEATURES.contains(&feature))
+        })
+        .collect();
       let enabled = DEVICE_TOGGLES.map(|toggle| toggle.as_ptr());
       let disabled = DISABLED_DEVICE_TOGGLES.map(|toggle| toggle.as_ptr());
       let toggles = TogglesDescriptor::new(&enabled, &disabled);
       let descriptor = DeviceDescriptor {
         next: &toggles,
         label: StringView { data: null(), length: 0 },
-        feature_count: features.count,
-        features: features.features,
+        feature_count: features.len(),
+        features: features.as_ptr(),
         limits: limits.as_ptr().cast(),
         callbacks: [0; 12],
       };
       let device = wgpuAdapterCreateDevice(adapter.adapter, &descriptor);
-      (!device.is_null()).then_some((self.0 as usize, device as usize))
+      (!device.is_null()).then_some((self.instance as usize, device as usize))
     }
   }
+}
+
+/// The toggles ONNX Runtime sets on its adapters, enabled and disabled, with DXC turned off instead if not `dxc`.
+fn adapter_toggles(dxc: bool) -> (Vec<*const c_char>, Vec<*const c_char>) {
+  let (enabled, disabled) =
+    if dxc { (vec![USE_DXC, ALLOW_UNSAFE_APIS], vec![]) } else { (vec![ALLOW_UNSAFE_APIS], vec![USE_DXC]) };
+  let pointers = |toggles: Vec<&'static std::ffi::CStr>| toggles.into_iter().map(std::ffi::CStr::as_ptr).collect();
+  (pointers(enabled), pointers(disabled))
 }

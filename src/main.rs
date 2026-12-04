@@ -94,7 +94,8 @@ fn bench(model: &str, gpu_providers: Vec<Provider>) {
   let mut sessions = Vec::new();
   let mut configs = Vec::new();
   let mut reference: Option<Vec<f32>> = None;
-  let cpu = Provider { name: "CPU (ONNX Runtime)".into(), provider: None, batches: &[8], software: false, extra: false };
+  let cpu =
+    Provider { name: "CPU (ONNX Runtime)".into(), provider: None, batches: &[8], software: false, extra: false };
   let mut previous_failed = false;
   for Provider { name, provider, batches, software, extra } in std::iter::once(cpu).chain(gpu_providers) {
     if extra && previous_failed {
@@ -129,7 +130,10 @@ fn bench(model: &str, gpu_providers: Vec<Provider>) {
     let mut matches_cpu = true;
     for &batch in batches {
       if rate.is_some_and(|rate: f64| batch as f64 / rate > MAX_BATCH.as_secs_f64()) {
-        println!("{name}: batches of {batch} or more would take over {} s each, so they're skipped", MAX_BATCH.as_secs());
+        println!(
+          "{name}: batches of {batch} or more would take over {} s each, so they're skipped",
+          MAX_BATCH.as_secs()
+        );
         break;
       }
       let started = Instant::now();
@@ -144,7 +148,11 @@ fn bench(model: &str, gpu_providers: Vec<Provider>) {
         }
       };
       rate = Some(batch as f64 / started.elapsed().as_secs_f64());
-      let mut summary = format!("{name}, batch {batch}: loaded in {:.1} s, first batch {:.1} s", load.as_secs_f64(), first.as_secs_f64());
+      let mut summary = format!(
+        "{name}, batch {batch}: loaded in {:.1} s, first batch {:.1} s",
+        load.as_secs_f64(),
+        first.as_secs_f64()
+      );
       match &reference {
         None => reference = Some(output),
         Some(reference) => {
@@ -251,7 +259,7 @@ fn gpu_providers(low_power: bool) -> (Vec<Provider>, bool) {
     let power = if low_power { "low-power" } else { "high-performance" };
     // what rclip would pay to find out that Dawn has only a software renderer before falling back to the CPU
     let started = Instant::now();
-    let Some(dawn) = dawn::Dawn::new() else {
+    let Some(dawn) = dawn::Dawn::new(true) else {
       println!("Dawn: no instance");
       return (providers, false);
     };
@@ -289,20 +297,50 @@ fn gpu_providers(low_power: bool) -> (Vec<Provider>, bool) {
       }
       None => println!("WebGPU (Dawn), {power}, own device: Dawn created no device"),
     }
+    // Dawn compiles shaders with DXC, which rclip would have to ship next to it, or with Windows' own FXC
+    #[cfg(windows)]
+    {
+      let adapter = dawn::Dawn::new(false).and_then(|fxc| Some((fxc.adapter(low_power, false)?, fxc)));
+      match adapter.and_then(|(adapter, fxc)| fxc.device(&adapter)) {
+        Some((instance, device)) => {
+          let webgpu = ort::ep::WebGPU::default()
+            .with_device_id(2)
+            .with_arbitrary_config("webgpuInstance", instance)
+            .with_arbitrary_config("webgpuDevice", device)
+            .build();
+          let mut provider = gpu(format!("WebGPU (Dawn), {power}, own device, FXC"), webgpu, software, false);
+          provider.batches = &[8, 32, 128];
+          providers.push(provider);
+        }
+        None => println!("WebGPU (Dawn), {power}, own device, FXC: Dawn created no device"),
+      }
+    }
     another_low_power_gpu
   };
   #[cfg(feature = "openvino")]
   {
     let openvino = |device: &str| ort::ep::OpenVINO::default().with_device_type(device).build();
     providers.extend(
-      (0..=MORE_GPUS).map(|index| gpu(format!("OpenVINO GPU.{index} (FP16)"), openvino(&format!("GPU.{index}")), false, index > 0)),
+      (0..=MORE_GPUS)
+        .map(|index| gpu(format!("OpenVINO GPU.{index} (FP16)"), openvino(&format!("GPU.{index}")), false, index > 0)),
     );
     let cpu = Some(openvino("CPU").error_on_failure());
-    providers.push(Provider { name: "OpenVINO CPU".into(), provider: cpu, batches: &[8], software: false, extra: false });
+    providers.push(Provider {
+      name: "OpenVINO CPU".into(),
+      provider: cpu,
+      batches: &[8],
+      software: false,
+      extra: false,
+    });
   }
   #[cfg(feature = "cuda")]
   providers.extend((0..=MORE_GPUS).map(|index| {
-    gpu(format!("CUDA, GPU {index} (TF32 on RTX 30 and newer)"), ort::ep::CUDA::default().with_device_id(index as i32).build(), false, index > 0)
+    gpu(
+      format!("CUDA, GPU {index} (TF32 on RTX 30 and newer)"),
+      ort::ep::CUDA::default().with_device_id(index as i32).build(),
+      false,
+      index > 0,
+    )
   }));
   let _ = low_power;
   (providers, another_low_power_gpu)
@@ -374,7 +412,9 @@ fn check_model(path: &str) -> Result<(), String> {
   if digest == MODEL_SHA256 {
     Ok(())
   } else {
-    Err(format!("{path} is not the expected model (SHA-256 {digest}); delete it and download it again from {MODEL_URL}"))
+    Err(format!(
+      "{path} is not the expected model (SHA-256 {digest}); delete it and download it again from {MODEL_URL}"
+    ))
   }
 }
 
@@ -407,15 +447,13 @@ fn cosine(output: &[f32], reference: &[f32]) -> f64 {
 
 fn print_system() {
   let system = sysinfo::System::new_with_specifics(
-    sysinfo::RefreshKind::nothing().with_cpu(sysinfo::CpuRefreshKind::nothing()).with_memory(sysinfo::MemoryRefreshKind::nothing().with_ram()),
+    sysinfo::RefreshKind::nothing()
+      .with_cpu(sysinfo::CpuRefreshKind::nothing())
+      .with_memory(sysinfo::MemoryRefreshKind::nothing().with_ram()),
   );
   let cpu = system.cpus().first().map_or("unknown".into(), |cpu| cpu.brand().trim().to_string());
   println!("gpu-bench {}", env!("CARGO_PKG_VERSION"));
-  println!(
-    "OS: {} {}",
-    sysinfo::System::name().unwrap_or_default(),
-    sysinfo::System::os_version().unwrap_or_default()
-  );
+  println!("OS: {} {}", sysinfo::System::name().unwrap_or_default(), sysinfo::System::os_version().unwrap_or_default());
   println!("CPU: {cpu}, {} threads, {:.0} GB RAM", system.cpus().len(), system.total_memory() as f64 / 1e9);
   // timed, as rclip could list GPUs this way to decide whether to start Dawn
   let started = Instant::now();
@@ -486,7 +524,9 @@ fn dxgi_adapters() -> Vec<String> {
   use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1};
   // SAFETY: plain DXGI calls; each adapter is released when dropped.
   unsafe {
-    let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return vec!["none found: DXGI is unavailable".into()] };
+    let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
+      return vec!["none found: DXGI is unavailable".into()];
+    };
     (0..)
       .map_while(|index| factory.EnumAdapters1(index).ok())
       .filter_map(|adapter| adapter.GetDesc1().ok())
@@ -538,4 +578,3 @@ fn vulkan_gpus() -> Vec<String> {
     gpus
   }
 }
-

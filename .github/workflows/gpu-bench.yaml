@@ -122,6 +122,7 @@ jobs:
           7z x -bd -osmoke gpu-bench-windows-x86_64.zip
           call smoke\windows-x86_64\run.cmd
           findstr /c:"on a software renderer" smoke\windows-x86_64\results.txt || exit /b 1
+          findstr /c:"own device, FXC, batch 8: loaded" smoke\windows-x86_64\results.txt || exit /b 1
           find /c "images/s, median" smoke\windows-x86_64\results.txt | findstr /e ": 3" || exit /b 1
       - uses: actions/upload-artifact@v7
         with:
