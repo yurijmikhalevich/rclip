@@ -46,10 +46,17 @@ impl PathFilter {
     // Cameras and Windows write upper-case names, such as IMG_0001.CR2 and $Recycle.Bin, which `*.cr2` should match.
     builder.case_insensitive(true)?;
     for pattern in excludes {
-      // gitignore reads these as a comment or nothing, so they would exclude nothing without saying so
-      if pattern.trim().is_empty() || pattern.starts_with('#') {
+      // gitignore reads these as a comment, as nothing, or as paths that never match, so they would exclude nothing
+      // without saying so
+      let body = pattern.strip_prefix('!').unwrap_or(pattern);
+      if pattern.starts_with('#')
+        || body.trim_start_matches('/').trim().is_empty()
+        || body.starts_with("./")
+        || body.starts_with("../")
+      {
         bail!(
-          "invalid --exclude pattern {pattern:?}: a pattern can't be empty, and a leading \"#\" must be escaped as \"\\#\""
+          "invalid --exclude pattern {pattern:?}: patterns are gitignore patterns matched from the current directory, \
+           such as \"Archive/\" or \"*.png\", and a leading \"#\" must be escaped as \"\\#\""
         );
       }
     }
@@ -563,7 +570,7 @@ mod tests {
     let filter = PathFilter::new(&excludes, true).unwrap();
     assert_eq!(walked(root.path(), &filter), ["@eaDir/i.jpg", "b.jpg", "keep/g.cr2", "x/trips/old/f.jpg"]);
     assert!(PathFilter::new(&["[z-a]".into()], false).is_err());
-    for pattern in ["#recycle/", " "] {
+    for pattern in ["#recycle/", " ", "!", "/", "!/", "./x/", "../x/"] {
       assert!(PathFilter::new(&[pattern.into()], false).is_err());
     }
   }
