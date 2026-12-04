@@ -184,6 +184,8 @@ jobs:
       - name: Index and search
         env:
           HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
+        # a container's default shell is sh, which would let rclip fail after printing its results
+        shell: bash
         run: |
           tar xzf dist/rclip-*.tar.gz -C dist
           mkdir "$RUNNER_TEMP/images"
