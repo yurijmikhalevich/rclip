@@ -37,8 +37,14 @@ cmake -S "$work/source/cmake" -B "$work/build" "${platform[@]}" \
   -Donnxruntime_DISABLE_STRING_TYPE=ON -Donnxruntime_DISABLE_EXTERNAL_INITIALIZERS=ON \
   -Donnxruntime_DISABLE_DEVICE_DISCOVERY=ON -Donnxruntime_CLIENT_PACKAGE_BUILD=ON
 cmake --build "$work/build" --config Release --parallel
-# ort links re2, which the default target doesn't build
-cmake --build "$work/build" --config Release --parallel --target re2
+# ort links re2, which the default target doesn't build. Visual Studio's solution leaves it out, so MSBuild builds its
+# project there.
+if [[ ${OS:-} == Windows_NT ]]; then
+  msbuild=$(sed -n 's/^CMAKE_MAKE_PROGRAM:[A-Z]*=//p' "$work/build/CMakeCache.txt" | tr -d '\r')
+  "$msbuild" "$work/build/_deps/re2-build/re2.vcxproj" -p:Configuration=Release -m
+else
+  cmake --build "$work/build" --target re2
+fi
 mkdir -p "$output"
 # ort finds the libraries by their paths in the build directory
 (cd "$work/build" && find . \( -name '*.a' -o -name '*.lib' \) -exec cp --parents -t "$output/" {} +)
