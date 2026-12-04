@@ -1,16 +1,23 @@
 name: Set up the Rust build
-description: Installs what compiling rclip needs besides the Rust toolchain and restores the build cache
+description: >-
+  Installs what compiling rclip needs besides the Rust toolchain, and the toolchain too in the manylinux containers,
+  and restores the build cache
 
 runs:
   using: composite
   steps:
-    - name: Install NASM for libjpeg-turbo's SIMD code
+    # NASM assembles libjpeg-turbo's SIMD code
+    - name: Install NASM and, in the manylinux containers, the Rust toolchain
       if: runner.os != 'macOS'
       shell: bash
       run: |
         if [ "$RUNNER_OS" = Windows ]; then
           choco install nasm --no-progress -y
           echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+        elif [ -n "${AUDITWHEEL_PLAT:-}" ]; then
+          dnf install -y nasm ninja-build openssl-devel
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
         elif ! command -v nasm > /dev/null; then
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends nasm
