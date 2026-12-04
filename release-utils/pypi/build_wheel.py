@@ -11,9 +11,9 @@ import zipfile
 from pathlib import Path
 
 PLATFORM_TAGS = {
-  # the Linux binaries are built on Ubuntu 22.04, which has glibc 2.35
-  "x86_64-unknown-linux-gnu": "manylinux_2_35_x86_64",
-  "aarch64-unknown-linux-gnu": "manylinux_2_35_aarch64",
+  # the Linux binaries are built in the manylinux_2_28 containers, which have glibc 2.28
+  "x86_64-unknown-linux-gnu": "manylinux_2_28_x86_64",
+  "aarch64-unknown-linux-gnu": "manylinux_2_28_aarch64",
   "aarch64-apple-darwin": "macosx_11_0_arm64",
   "x86_64-pc-windows-msvc": "win_amd64",
 }
