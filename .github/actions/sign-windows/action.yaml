@@ -9,6 +9,8 @@ inputs:
     required: true
   password:
     required: true
+  credential-id:
+    required: true
   totp-secret:
     required: true
 
@@ -20,6 +22,7 @@ runs:
         FILE: ${{ inputs.file }}
         ES_USERNAME: ${{ inputs.username }}
         ES_PASSWORD: ${{ inputs.password }}
+        ES_CREDENTIAL_ID: ${{ inputs.credential-id }}
         ES_TOTP_SECRET: ${{ inputs.totp-secret }}
       run: |
         $file = Resolve-Path $env:FILE
@@ -30,6 +33,6 @@ runs:
         Expand-Archive -Path "$tool.zip" -DestinationPath $tool -Force
         New-Item -ItemType Directory -Force $signed | Out-Null
         Push-Location "$tool/CodeSignTool-v1.2.7-windows"
-        & ./CodeSignTool.bat sign -input_file_path="$file" -username="$env:ES_USERNAME" -password="$env:ES_PASSWORD" -totp_secret="$env:ES_TOTP_SECRET" -output_dir_path="$signed"
+        & ./CodeSignTool.bat sign -input_file_path="$file" -username="$env:ES_USERNAME" -password="$env:ES_PASSWORD" -credential_id="$env:ES_CREDENTIAL_ID" -totp_secret="$env:ES_TOTP_SECRET" -output_dir_path="$signed"
         Pop-Location
         Move-Item -Force (Join-Path $signed (Split-Path -Leaf $file)) $file

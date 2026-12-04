@@ -138,9 +138,10 @@ jobs:
         uses: ./.github/actions/sign-windows
         with:
           file: target/release/rclip.exe
-          username: ${{ secrets.ES_USERNAME }}
-          password: ${{ secrets.ES_PASSWORD }}
-          totp-secret: ${{ secrets.ES_TOTP_SECRET }}
+          username: ${{ secrets.WINDOWS_SIGNING_USERNAME }}
+          password: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          credential-id: ${{ secrets.WINDOWS_SIGNING_CREDENTIAL_ID }}
+          totp-secret: ${{ secrets.WINDOWS_SIGNING_TOTP_SECRET }}
       - run: release-utils/package.sh ${{ matrix.target }}
         shell: bash
       - uses: actions/upload-artifact@v7
@@ -319,9 +320,10 @@ jobs:
         uses: ./.github/actions/sign-windows
         with:
           file: build-msi/rclip-SetupFiles/rclip.msi
-          username: ${{ secrets.ES_USERNAME }}
-          password: ${{ secrets.ES_PASSWORD }}
-          totp-secret: ${{ secrets.ES_TOTP_SECRET }}
+          username: ${{ secrets.WINDOWS_SIGNING_USERNAME }}
+          password: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          credential-id: ${{ secrets.WINDOWS_SIGNING_CREDENTIAL_ID }}
+          totp-secret: ${{ secrets.WINDOWS_SIGNING_TOTP_SECRET }}
       - uses: actions/upload-artifact@v7
         with:
           name: windows
