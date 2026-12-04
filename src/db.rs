@@ -74,7 +74,7 @@ impl Db {
     connection.pragma_update(None, "journal_mode", "DELETE").ok();
     let db = Db { connection, path: Some(path.to_path_buf()) };
     db.ensure_tables()?;
-    db.ensure_version(reset)?;
+    db.ensure_version(reset, confirm_vector_rebuild)?;
     db.ensure_page_size(path, |directory| fs4::available_space(directory), confirm_rebuild)?;
     Ok(db)
   }
@@ -83,7 +83,7 @@ impl Db {
   pub fn open_in_memory() -> Result<Self> {
     let db = Db { connection: Connection::open_in_memory()?, path: None };
     db.ensure_tables()?;
-    db.ensure_version(VectorCacheReset::Allow)?;
+    db.ensure_version(VectorCacheReset::Allow, |_| true)?;
     Ok(db)
   }
 
@@ -104,7 +104,8 @@ impl Db {
     Ok(())
   }
 
-  fn ensure_version(&self, reset: VectorCacheReset) -> Result<()> {
+  /// `confirm` decides whether to delete the vectors of the given number of images that this version can't use.
+  fn ensure_version(&self, reset: VectorCacheReset, confirm: impl FnOnce(i64) -> bool) -> Result<()> {
     let stored: Option<i64> =
       self.connection.query_row("SELECT version FROM db_version", [], |row| row.get(0)).optional()?;
     let mut version = stored.unwrap_or(1);
@@ -117,17 +118,23 @@ impl Db {
          please, update rclip: https://github.com/yurijmikhalevich/rclip/blob/main/README.md#installation"
       );
     }
-    if version < 6 && self.has_cached_vectors()? {
+    let images: i64 =
+      self.connection.query_row("SELECT COUNT(*) FROM images WHERE deleted IS NULL", [], |row| row.get(0))?;
+    if version < 6 && images > 0 {
       if reset == VectorCacheReset::Forbid {
         bail!(
           "the existing vector cache is incompatible with this rclip version; \
            rerun without \"--no-indexing\" to rebuild it."
         );
       }
-      eprintln!(
-        "The existing vector cache is incompatible with this rclip version; \
-         deleting cached vectors and rebuilding the index."
-      );
+      if !confirm(images) {
+        bail!(
+          "the index wasn't rebuilt, so this rclip version can't search it; \
+           run rclip again and answer \"y\" to rebuild it"
+        );
+      }
+      // Without a terminal, nothing was asked, so this line explains in logs why other folders find fewer images.
+      eprintln!("rebuilding the index of {images} images; each folder is re-indexed the next time you search it");
     }
     // The upgrade runs in one transaction with the version update, so an interrupted one is retried from the start.
     if version < 2 {
@@ -202,10 +209,6 @@ impl Db {
     }
     self.connection.execute_batch("VACUUM")?;
     Ok(())
-  }
-
-  fn has_cached_vectors(&self) -> Result<bool> {
-    Ok(self.connection.query_row("SELECT 1 FROM images LIMIT 1", [], |_| Ok(())).optional()?.is_some())
   }
 
   fn write(&self, sql: &str, params: impl rusqlite::Params) -> Result<()> {
@@ -354,15 +357,28 @@ impl Db {
   }
 }
 
+fn confirm_vector_rebuild(images: i64) -> bool {
+  confirm(&format!(
+    "rclip 5 needs to rebuild the index of your {images} images: it now finds things near the edges of \
+     non-square photos, and the index takes a third of the space. Each folder is re-indexed the next time you \
+     search it, starting with this one, and older versions of rclip can't read the rebuilt index. Rebuild now?"
+  ))
+}
+
 fn confirm_rebuild(images: i64, needed_space: &str) -> bool {
+  confirm(&format!(
+    "rclip can rebuild its index of {images} images to make it about 40% smaller and faster to search; \
+     this runs once, may take a few minutes, and needs {needed_space} of free disk space. \
+     Rebuild it now?"
+  ))
+}
+
+/// Without a terminal to ask in, the answer is yes, so scripts keep working.
+fn confirm(question: &str) -> bool {
   if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
     return true;
   }
-  eprint!(
-    "rclip can rebuild its index of {images} images to make it about 40% smaller and faster to search; \
-     this runs once, may take a few minutes, and needs {needed_space} of free disk space. \
-     Rebuild it now? [Y/n] "
-  );
+  eprint!("{question} [Y/n] ");
   let mut answer = String::new();
   // A closed or unreadable stdin declines.
   let read = std::io::stdin().read_line(&mut answer).unwrap_or(0);
@@ -553,7 +569,7 @@ mod tests {
   fn create_small_page_index(path: &Path) {
     let db = Db { connection: Connection::open(path).unwrap(), path: None };
     db.ensure_tables().unwrap();
-    db.ensure_version(VectorCacheReset::Allow).unwrap();
+    db.ensure_version(VectorCacheReset::Allow, |_| true).unwrap();
     insert(&db, r"Y:\photos\cat.jpg", 1.0);
     db.commit().unwrap();
   }
@@ -562,6 +578,17 @@ mod tests {
     let connection = Connection::open(path).unwrap();
     connection.pragma_update(None, "page_size", PAGE_SIZE).unwrap();
     Db { connection, path: None }
+  }
+
+  /// Upgrades the index without asking, which `Db::open` would do in a terminal.
+  fn upgrade(path: &Path) -> Db {
+    let db = open_without_rebuilding(path);
+    db.ensure_version(VectorCacheReset::Allow, |_| true).unwrap();
+    db
+  }
+
+  fn stored_version(db: &Db) -> i64 {
+    db.connection.query_row("SELECT version FROM db_version", [], |row| row.get(0)).unwrap()
   }
 
   fn pragma<T: rusqlite::types::FromSql>(db: &Db, name: &str) -> T {
@@ -656,10 +683,9 @@ mod tests {
       .unwrap();
     drop(connection);
     assert!(Db::open(&path, VectorCacheReset::Forbid).is_err());
-    let db = Db::open(&path, VectorCacheReset::Allow).unwrap();
+    let db = upgrade(&path);
     assert_eq!(db.image_state("/a.jpg").unwrap(), None);
-    let version: i64 = db.connection.query_row("SELECT version FROM db_version", [], |row| row.get(0)).unwrap();
-    assert_eq!(version, VERSION);
+    assert_eq!(stored_version(&db), VERSION);
   }
 
   #[test]
@@ -674,11 +700,35 @@ mod tests {
       db.commit().unwrap();
       drop(db);
       assert!(Db::open(&path, VectorCacheReset::Forbid).is_err(), "{version}");
-      let db = Db::open(&path, VectorCacheReset::Allow).unwrap();
+      let db = upgrade(&path);
       assert_eq!(db.image_state("/a.jpg").unwrap(), None, "{version}");
-      let current: i64 = db.connection.query_row("SELECT version FROM db_version", [], |row| row.get(0)).unwrap();
-      assert_eq!(current, VERSION);
+      assert_eq!(stored_version(&db), VERSION);
     }
+  }
+
+  #[test]
+  fn rebuilds_the_vectors_of_older_indexes_only_when_confirmed() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("db.sqlite3");
+    drop(Db::open(&path, VectorCacheReset::Allow).unwrap());
+    let db = open_without_rebuilding(&path);
+    insert(&db, "/a.jpg", 1.0);
+    insert(&db, "/b.jpg", 1.0);
+    db.mark_deleted("/b.jpg").unwrap();
+    db.write("UPDATE db_version SET version=4", []).unwrap();
+    db.commit().unwrap();
+    let mut asked_about = None;
+    let decline = |images| {
+      asked_about = Some(images);
+      false
+    };
+    assert!(db.ensure_version(VectorCacheReset::Allow, decline).is_err());
+    assert_eq!(asked_about, Some(1));
+    assert!(db.image_state("/a.jpg").unwrap().is_some());
+    assert_eq!(stored_version(&db), 4);
+    db.ensure_version(VectorCacheReset::Allow, |_| true).unwrap();
+    assert_eq!(db.image_state("/a.jpg").unwrap(), None);
+    assert_eq!(stored_version(&db), VERSION);
   }
 
   #[test]
@@ -702,7 +752,7 @@ mod tests {
     db.commit().unwrap();
     drop(db);
     assert!(std::fs::metadata(&path).unwrap().len() > 2_000_000);
-    drop(Db::open(&path, VectorCacheReset::Allow).unwrap());
+    drop(upgrade(&path));
     assert!(std::fs::metadata(&path).unwrap().len() < 200_000);
   }
 
