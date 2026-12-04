@@ -51,18 +51,20 @@ sudo snap install rclip
 ```
 
 The snap can only search non-hidden folders in your home directory and, after
-`sudo snap connect rclip:removable-media`, drives mounted under `/media` and `/mnt`.
+`sudo snap connect rclip:removable-media`, drives mounted under `/media`, `/run/media`, and `/mnt`.
 
 <details>
   <summary>Moving the index from the snap to the standalone binary</summary>
 
   The snap keeps its own index. To keep it, copy it before you run the standalone binary for the
-  first time and before you remove the snap:
+  first time and before you remove the snap. A snap that rclip 5 hasn't run in yet still has it in its
+  home directory, so this copies it from wherever it is, and stops before removing the snap if the copy fails:
 
   ```bash
-  mkdir -p ~/.local/share
-  cp -r ~/snap/rclip/common/rclip ~/.local/share/
-  sudo snap remove rclip
+  index=~/snap/rclip/common/rclip
+  [ -d "$index" ] || index=~/snap/rclip/current/.local/share/rclip
+  [ ! -e ~/.local/share/rclip ] && mkdir -p ~/.local/share && cp -r "$index" ~/.local/share/ &&
+    sudo snap remove rclip
   ```
 </details>
 
@@ -126,7 +128,7 @@ cd photos && rclip "search query"
 
 <img alt="rclip usage demo" src="https://raw.githubusercontent.com/yurijmikhalevich/rclip/main/resources/rclip-usage.gif" width="640px" />
 
-The first run in a directory indexes its images. rclip indexes on the GPU through Core ML on macOS and on the CPU elsewhere. How long it takes depends on the number of images and your hardware: 7 minutes for 50,000 images and 3 hours for 1.28 million on an M1 Max MacBook, or 15 hours for 84,725 photos on a NAS with an Intel Celeron J3455. Later runs only index added or changed images and drop deleted ones; if nothing changed, pass `--no-indexing` (`-n`) to skip the check.
+The first run in a directory indexes its images. rclip indexes through Core ML on macOS, which runs the model on the GPU or the Neural Engine, and on the CPU elsewhere. How long it takes depends on the number of images and your hardware: 7 minutes for 50,000 images and 3 hours for 1.28 million on an M1 Max MacBook, or 15 hours for 84,725 photos on a NAS with an Intel Celeron J3455. Later runs only index added or changed images and drop deleted ones; if nothing changed, pass `--no-indexing` (`-n`) to skip the check.
 
 Video demo: https://www.youtube.com/watch?v=tAJHXOkHidw.
 
@@ -268,7 +270,7 @@ The output modes `--interactive`/`--force-interactive`, `--preview`/`--force-pre
 
 **rclip** always indexes the following image formats: `jpg`, `jpeg`, `png`, `webp`, `tiff`, `tif`, `bmp`, `gif`, `jp2`, `pnm`, `pbm`, `pgm`, and `ppm`.
 
-**rclip** decodes HEIC with the system's codec when one is available; it doesn't bundle one. The snap can't use the system's codec, so it skips HEIC images.
+**rclip** decodes HEIC with the system's codec when one is available; it doesn't bundle one. On Linux, that's libheif with its HEVC decoder plugin; on Windows, the HEIF Image Extensions and HEVC Video Extensions from the Microsoft Store. The snap can't use the system's codec, so it skips HEIC images.
 
 RAW formats (`3fr`, `arw`, `cr2`, `cr3`, `dng`, `erf`, `iiq`, `mos`, `mrw`, `nef`, `nrw`, `orf`, `pef`, `raf`, `rw2`, and `srw`) are supported when you pass the `--experimental-raw-support` flag:
 
