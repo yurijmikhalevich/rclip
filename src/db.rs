@@ -128,8 +128,13 @@ impl Db {
         );
       }
       if !confirm(images) {
-        bail!("the index wasn't rebuilt, so this rclip version can't search it");
+        bail!(
+          "the index wasn't rebuilt, so this rclip version can't search it; \
+           run rclip again and answer \"y\" to rebuild it"
+        );
       }
+      // Without a terminal, nothing was asked, so this line explains in logs why other folders find fewer images.
+      eprintln!("rebuilding the index of {images} images; each folder is re-indexed the next time you search it");
     }
     // The upgrade runs in one transaction with the version update, so an interrupted one is retried from the start.
     if version < 2 {
