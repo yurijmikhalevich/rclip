@@ -57,14 +57,12 @@ The snap can only search non-hidden folders in your home directory and, after
   <summary>Moving the index from the snap to the standalone binary</summary>
 
   The snap keeps its own index. To keep it, copy it before you run the standalone binary for the
-  first time and before you remove the snap. A snap that rclip 5 hasn't run in yet still has it in its
-  home directory, so this copies it from wherever it is, and stops before removing the snap if the copy fails:
+  first time and before you remove the snap. This keeps the snap if the copy fails:
 
   ```bash
-  index=~/snap/rclip/common/rclip
-  [ -d "$index" ] || index=~/snap/rclip/current/.local/share/rclip
-  [ ! -e ~/.local/share/rclip ] && mkdir -p ~/.local/share && cp -r "$index" ~/.local/share/ &&
-    sudo snap remove rclip
+  [ ! -e ~/.local/share/rclip ] && mkdir -p ~/.local/share &&
+    cp -r ~/snap/rclip/common/rclip ~/.local/share/rclip.partial &&
+    mv ~/.local/share/rclip.partial ~/.local/share/rclip && sudo snap remove rclip
   ```
 </details>
 

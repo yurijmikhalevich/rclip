@@ -38,7 +38,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install --extra-index-url https://download.pytorch.org/whl/cpu --upgrade rclip
+      - run: pip install --upgrade rclip
         if: startsWith(matrix.os, 'ubuntu-')
       - run: pip install --upgrade rclip
         if: ${{ !startsWith(matrix.os, 'ubuntu-') }}
