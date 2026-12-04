@@ -47,16 +47,19 @@ impl PathFilter {
     builder.case_insensitive(true)?;
     for pattern in excludes {
       // gitignore reads these as a comment, as nothing, or as paths that never match, so they would exclude nothing
-      // without saying so
+      // without saying so; a backslash before a letter or digit is a Windows separator, which gitignore reads as an
+      // escape
       let body = pattern.strip_prefix('!').unwrap_or(pattern);
       if pattern.starts_with('#')
         || body.trim_start_matches('/').trim().is_empty()
         || body.starts_with("./")
         || body.starts_with("../")
+        || body.as_bytes().windows(2).any(|pair| pair[0] == b'\\' && pair[1].is_ascii_alphanumeric())
       {
         bail!(
           "invalid --exclude pattern {pattern:?}: patterns are gitignore patterns matched from the current directory, \
-           such as \"Archive/\" or \"*.png\", and a leading \"#\" must be escaped as \"\\#\""
+           with \"/\" between folders, such as \"Archive/\" or \"trips/2019/\", and a leading \"#\" must be \
+           escaped as \"\\#\""
         );
       }
     }
@@ -570,7 +573,7 @@ mod tests {
     let filter = PathFilter::new(&excludes, true).unwrap();
     assert_eq!(walked(root.path(), &filter), ["@eaDir/i.jpg", "b.jpg", "keep/g.cr2", "x/trips/old/f.jpg"]);
     assert!(PathFilter::new(&["[z-a]".into()], false).is_err());
-    for pattern in ["#recycle/", " ", "!", "/", "!/", "./x/", "../x/"] {
+    for pattern in ["#recycle/", " ", "!", "/", "!/", "./x/", "../x/", "trips\\2019"] {
       assert!(PathFilter::new(&[pattern.into()], false).is_err());
     }
   }
