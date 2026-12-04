@@ -287,6 +287,11 @@ fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir
       continue;
     };
     let path = join(&dir, name);
+    let relative = relative_path(&path, root);
+    // What's excluded as both a file and a directory, such as each hidden entry, is skipped before reading its type.
+    if filter.skips(relative, false) && filter.skips(relative, true) {
+      continue;
+    }
     let kind = match entry.kind {
       Ok(kind) => kind,
       Err(error) => {
@@ -311,7 +316,7 @@ fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir
       (matches!(kind, Kind::Dir), entry.stamp)
     };
     if is_dir {
-      if filter.skips(relative_path(&path, root), true) {
+      if filter.skips(relative, true) {
         continue;
       }
       let real_path = if is_symlink {
@@ -331,7 +336,7 @@ fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir
         continue;
       }
       subdirs.push((path, Arc::new(RealDir { path: real_path, parent: Some(Arc::clone(real_dir)) })));
-    } else if filter.is_image_name(name) && !filter.skips(relative_path(&path, root), false) {
+    } else if filter.is_image_name(name) && !filter.skips(relative, false) {
       found.push(Found::File { path, stamp });
     }
   }
@@ -602,6 +607,18 @@ mod tests {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(paths, ["a.jpg", "z/d.jpg"]);
     assert_eq!(unreadable, [locked.to_str().unwrap()]);
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn skips_excluded_entries_without_reading_what_they_point_to() {
+    let root = tempfile::tempdir().unwrap();
+    touch(root.path(), "a.jpg");
+    // A symlink to itself can't be resolved, so reading its type would report it.
+    std::os::unix::fs::symlink(".loop", root.path().join(".loop")).unwrap();
+    let filter = PathFilter::new(&[], false).unwrap();
+    assert_eq!(walked(root.path(), &filter), ["a.jpg"]);
+    assert!(unreadable(root.path(), &filter).is_empty());
   }
 
   #[cfg(unix)]
