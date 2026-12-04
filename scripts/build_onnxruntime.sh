@@ -17,8 +17,12 @@ if [[ ${OS:-} == Windows_NT ]]; then
   # Visual Studio needs no developer shell; without it, CMake may pick another compiler on PATH, such as MinGW's.
   # The architecture is the one rclip builds for, and the static runtime is what ONNX Runtime's build.py sets with
   # --enable_msvc_static_runtime.
+  # On Windows on ARM, CMake doesn't find Visual Studio itself, so it gets the instance's path and version.
   [[ $(rustc -vV) == *"host: aarch64"* ]] && arch=ARM64 || arch=x64
-  platform=(-G "Visual Studio 17 2022" -A "$arch" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+  vswhere=("C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property)
+  instance="$("${vswhere[@]}" installationPath),version=$("${vswhere[@]}" installationVersion)"
+  platform=(-G "Visual Studio 17 2022" -A "$arch" "-DCMAKE_GENERATOR_INSTANCE=$instance"
+    -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
     -DONNX_USE_MSVC_STATIC_RUNTIME=ON -Dprotobuf_MSVC_STATIC_RUNTIME=ON -DABSL_MSVC_STATIC_RUNTIME=ON)
 else
   python=python3
