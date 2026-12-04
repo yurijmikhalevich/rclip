@@ -104,16 +104,12 @@ pub struct Args {
   #[arg(long, short = 'b', value_parser = positive_int, default_value_t = 8, hide_default_value = true)]
   pub indexing_batch_size: usize,
 
-  /// dir to exclude from search, can be used multiple times; adding this argument overrides the default of
-  /// ("@eaDir", "node_modules", ".git", "System Volume Information", "$RECYCLE.BIN", "#recycle", "#snapshot",
-  /// "@Recycle", "@Recently-Snapshot")
-  #[arg(long)]
-  pub exclude_dir: Option<Vec<String>>,
-
-  /// index and search dot-prefixed hidden files and directories (e.g. .DS_Store, ._IMG_1234.JPG,
-  /// .Spotlight-V100); by default they are skipped since they are usually OS metadata rather than user files
-  #[arg(long)]
-  pub include_hidden: bool,
+  /// a gitignore pattern of files and directories to skip, e.g. "*.png" or "Archive/" (matched from the current
+  /// directory, ignoring case); can be used multiple times; a pattern starting with "!" indexes what rclip skips by
+  /// default: hidden files and directories, @eaDir, node_modules, System Volume Information, $RECYCLE.BIN, #recycle,
+  /// #snapshot, @Recycle, and @Recently-Snapshot
+  #[arg(long, value_name = "PATTERN")]
+  pub exclude: Vec<String>,
 
   /// enables support for RAW images (3FR, ARW, CR2, CR3, DNG, ERF, IIQ, MOS, MRW, NEF, NRW, ORF, PEF, RAF, RW2,
   /// and SRW)
@@ -265,16 +261,16 @@ mod tests {
     assert_eq!(parsed.indexing_batch_size, 8);
     assert_eq!(parsed.preview_height, 400);
     assert_eq!(parsed.max_image_megapixels, MaxImagePixels::Auto);
-    assert_eq!(parsed.exclude_dir, None);
+    assert!(parsed.exclude.is_empty());
     assert!(!parsed.no_indexing);
   }
 
   #[test]
   fn parses_aliases() {
-    let parsed = args(&["cat", "--skip-index", "-t", "5", "--exclude-dir", "a", "--exclude-dir", "b"]);
+    let parsed = args(&["cat", "--skip-index", "-t", "5", "--exclude", "a/", "--exclude", "!.*"]);
     assert!(parsed.no_indexing);
     assert_eq!(parsed.top, Some(5));
-    assert_eq!(parsed.exclude_dir, Some(vec!["a".into(), "b".into()]));
+    assert_eq!(parsed.exclude, ["a/", "!.*"]);
     assert!(args(&["cat", "--skip-indexing"]).no_indexing);
     assert!(args(&["cat", "-n"]).no_indexing);
   }

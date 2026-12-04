@@ -42,6 +42,7 @@ fn run(options: &Options) -> Result<ExitCode> {
   }
 
   let directory = current_directory()?;
+  let filter = PathFilter::new(&args.exclude, args.experimental_raw_support)?;
   if snap::is_snap() {
     snap::check_permissions(&directory, true);
   }
@@ -52,7 +53,6 @@ fn run(options: &Options) -> Result<ExitCode> {
   let files = ModelFiles::new(&datadir);
   files.ensure_downloaded()?;
   let model = Model::new(files);
-  let filter = PathFilter::new(args.exclude_dir.clone(), args.include_hidden, args.experimental_raw_support);
 
   if !args.no_indexing {
     let workers = index::loading_workers();

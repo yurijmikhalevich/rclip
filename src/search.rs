@@ -103,8 +103,13 @@ impl Search<'_> {
           if rows.is_multiple_of(4096) {
             check(cancel)?;
           }
-          if !self.filter.is_excluded(filepath, self.directory) && !excluded.contains(filepath) {
-            ranking.push(query.score(vector), filepath);
+          let score = query.score(vector);
+          // Matching the exclusions is slow next to scoring, so only images that would be ranked are matched.
+          if ranking.admits(score, filepath)
+            && !self.filter.is_excluded(filepath, self.directory)
+            && !excluded.contains(filepath)
+          {
+            ranking.push(score, filepath);
           }
           Ok(())
         },
@@ -169,16 +174,21 @@ impl Ranking {
     Ranking { limit, heap: BinaryHeap::new() }
   }
 
+  fn admits(&self, score: f64, filepath: &str) -> bool {
+    if self.heap.len() < self.limit {
+      return true;
+    }
+    self
+      .heap
+      .peek()
+      .is_some_and(|worst| score > worst.score || (score == worst.score && filepath < worst.filepath.as_str()))
+  }
+
   fn push(&mut self, score: f64, filepath: &str) {
-    if self.limit == 0 {
+    if !self.admits(score, filepath) {
       return;
     }
     if self.heap.len() == self.limit {
-      let worst = self.heap.peek().expect("the heap is full");
-      let better = score > worst.score || (score == worst.score && filepath < worst.filepath.as_str());
-      if !better {
-        return;
-      }
       self.heap.pop();
     }
     self.heap.push(SearchResult { filepath: filepath.to_string(), score });
@@ -288,7 +298,7 @@ mod tests {
     ] {
       insert(&db, path, 1.0, &scoring(score));
     }
-    let (model, filter) = (model(), PathFilter::new(Some(vec!["private".into()]), false, false));
+    let (model, filter) = (model(), PathFilter::new(&["private/".into()], false).unwrap());
     let search = Search { db: &db, model: &model, filter: &filter, directory: &native("/p") };
     let query_images = HashSet::from([native("/p/query.jpg")]);
     // stored vectors are quantized, so scores are rounded to compare them
@@ -307,7 +317,7 @@ mod tests {
     for index in 0..4096 {
       insert(&db, &format!("/p/{index}.jpg"), 1.0, &scoring(1.0));
     }
-    let (model, filter) = (model(), PathFilter::new(None, false, false));
+    let (model, filter) = (model(), PathFilter::new(&[], false).unwrap());
     let search = Search { db: &db, model: &model, filter: &filter, directory: &native("/p") };
     let cancel = AtomicBool::new(true);
     // the search is cancelled before it needs the model, which is missing here
@@ -323,7 +333,7 @@ mod tests {
     for (path, modified_at) in [("/p/a.jpg", 5.0), ("/p/.hidden.jpg", 4.0), ("/p/b.jpg", 3.0), ("/p/c.jpg", 2.0)] {
       insert(&db, path, modified_at, &[0; 4]);
     }
-    let (model, filter) = (model(), PathFilter::new(None, false, false));
+    let (model, filter) = (model(), PathFilter::new(&[], false).unwrap());
     let search = Search { db: &db, model: &model, filter: &filter, directory: &native("/p") };
     let (page, cursor) = search.list_images(2, None, None).unwrap();
     assert_eq!(page, [native("/p/a.jpg"), native("/p/b.jpg")]);
