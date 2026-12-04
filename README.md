@@ -223,7 +223,6 @@ Run `rclip --help` (`-h`) to see this list in your terminal.
 | `--no-indexing`, `--skip-index`, `--skip-indexing`, `-n` | Skip updating the index. Use only when no images were added, changed, or removed since the last run. |
 | `--indexing-batch-size`, `-b` `N` | Image batch size for indexing. Larger values may slightly speed up indexing on some hardware but use more RAM. Default: `8`. |
 | `--exclude` `PATTERN` | Skip files and directories matching a [gitignore pattern](https://git-scm.com/docs/gitignore#_pattern_format), matched from the current directory, with `/` between folders, and ignoring case, e.g. `--exclude '*.png'` or `--exclude Archive/`. Can be used multiple times. By default, **rclip** skips hidden files and directories, which are usually OS metadata, `@eaDir`, `node_modules`, `System Volume Information`, `$RECYCLE.BIN`, Synology's `#recycle` and `#snapshot`, and QNAP's `@Recycle` and `@Recently-Snapshot`; a pattern starting with `!` indexes them anyway, e.g. `--exclude '!.*'`. Excluded images that are already indexed stay in the index but don't show up in results. |
-| `--experimental-raw-support` | Index [RAW images](#which-formats-does-rclip-support). |
 | `--max-image-megapixels` `MP` | Maximum size, in megapixels, an image may have to be indexed. Larger images are skipped to avoid running out of memory on huge or maliciously crafted images. Pass `none` to disable the limit. Default: chosen automatically based on the available memory. |
 | `--version`, `-v` | Print the **rclip** version and exit. |
 | `--help`, `-h` | Show the help message and exit. |
@@ -238,13 +237,7 @@ The output modes `--interactive`/`--force-interactive`, `--preview`/`--force-pre
 
 HEIC is supported on macOS (Image I/O) and Windows (WIC) when an HEIF/HEVC codec is installed; rclip doesn't bundle one. HEIC isn't available on Linux yet.
 
-RAW formats (`3fr`, `arw`, `cr2`, `cr3`, `dng`, `erf`, `iiq`, `mos`, `mrw`, `nef`, `nrw`, `orf`, `pef`, `raf`, `rw2`, and `srw`) are supported when you pass the `--experimental-raw-support` flag:
-
-```bash
-rclip --experimental-raw-support cat
-```
-
-With this flag, a RAW file is skipped if an image with the same name (e.g., a JPEG export) sits next to it.
+It also indexes RAW formats: `3fr`, `arw`, `cr2`, `cr3`, `dng`, `erf`, `iiq`, `mos`, `mrw`, `nef`, `nrw`, `orf`, `pef`, `raf`, `rw2`, and `srw`. A RAW file is skipped if an image with the same name, such as the JPEG a camera saves next to it, sits in the same directory, so the shot doesn't show up twice. To index the RAW files instead, exclude the other images, e.g. `--exclude '*.jpg'`; to skip RAW files, exclude them, e.g. `--exclude '*.cr2'`.
 
 ### How does **rclip** work?
 

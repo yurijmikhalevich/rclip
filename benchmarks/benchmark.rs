@@ -120,7 +120,7 @@ fn imagenet(model: &Model, imagenet: &ImageNet, batch_size: usize) -> Result<()>
 /// belong to the class of the query image.
 fn similarity_search(model: &Model, imagenet: &ImageNet) -> Result<()> {
   const QUERIES_PER_CLASS: usize = 10;
-  let filter = PathFilter::new(&[], false)?;
+  let filter = PathFilter::new(&[])?;
   let search = Search { db: &imagenet.index.db, model, filter: &filter, directory: &imagenet.index.directory };
   // sorted, so every run queries the same images
   let mut filepaths = imagenet.index.db.filepaths(&imagenet.index.directory)?;
@@ -147,7 +147,7 @@ fn wide_photos(model: &Model, datasets: &Path, batch_size: usize) -> Result<()> 
   let index = TemporaryIndex::new(model, &datasets.join("open_images").join("validation"), batch_size)?;
   let queries = Path::new(env!("CARGO_MANIFEST_DIR")).join("benchmarks").join("wide-photos.tsv");
   let queries = std::fs::read_to_string(queries).context("cannot read the queries")?;
-  let filter = PathFilter::new(&[], false)?;
+  let filter = PathFilter::new(&[])?;
   let search = Search { db: &index.db, model, filter: &filter, directory: &index.directory };
   for region in ["edge", "center"] {
     let (mut queried, mut found) = (0, [0; 3]);
@@ -194,17 +194,12 @@ impl TemporaryIndex {
     let datadir = tempfile::tempdir()?;
     let db = Db::open(&datadir.path().join("db.sqlite3"), VectorCacheReset::Allow)?;
     let workers = index::loading_workers();
-    let options = IndexOptions {
-      batch_size,
-      raw_support: false,
-      max_pixels: Some(imaging::default_max_image_pixels(workers)),
-      workers,
-    };
+    let options = IndexOptions { batch_size, max_pixels: Some(imaging::default_max_image_pixels(workers)), workers };
     let encoder = || -> Result<index::Encoder> {
       let encoder = model.index_encoder()?;
       Ok(Box::new(move |batch| encoder.encode(batch)))
     };
-    index::ensure_index(&db, encoder, &PathFilter::new(&[], false)?, &directory, &options)?;
+    index::ensure_index(&db, encoder, &PathFilter::new(&[])?, &directory, &options)?;
     Ok(TemporaryIndex { db, _datadir: datadir, directory })
   }
 }

@@ -111,11 +111,6 @@ pub struct Args {
   #[arg(long, value_name = "PATTERN")]
   pub exclude: Vec<String>,
 
-  /// enables support for RAW images (3FR, ARW, CR2, CR3, DNG, ERF, IIQ, MOS, MRW, NEF, NRW, ORF, PEF, RAF, RW2,
-  /// and SRW)
-  #[arg(long)]
-  pub experimental_raw_support: bool,
-
   /// maximum size, in megapixels, an image may have to be indexed; larger images are skipped to avoid running out
   /// of memory on huge or maliciously crafted images; pass "none" to disable the limit; default: chosen
   /// automatically based on available memory

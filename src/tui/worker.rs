@@ -141,7 +141,7 @@ mod tests {
     Context {
       db,
       model: Model::new(ModelFiles::new(std::path::Path::new("/nonexistent"))),
-      filter: PathFilter::new(&[], false).unwrap(),
+      filter: PathFilter::new(&[]).unwrap(),
       directory: native("/p"),
     }
   }
