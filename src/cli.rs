@@ -105,7 +105,7 @@ pub struct Args {
   pub indexing_batch_size: usize,
 
   /// a gitignore pattern of files and directories to skip, e.g. "*.png" or "Archive/" (matched from the current
-  /// directory, ignoring case); can be used multiple times; a pattern starting with "!" indexes what rclip skips by
+  /// directory, with "/" between folders, ignoring case); can be used multiple times; a pattern starting with "!" indexes what rclip skips by
   /// default: hidden files and directories, @eaDir, node_modules, System Volume Information, $RECYCLE.BIN, #recycle,
   /// #snapshot, @Recycle, and @Recently-Snapshot
   #[arg(long, value_name = "PATTERN")]
