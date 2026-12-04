@@ -32,8 +32,8 @@ rclip "an orange cat"
 
 #### Standalone binary
 
-Searches any folder and runs on any distribution with glibc 2.35 or newer, such as Ubuntu 22.04,
-Debian 12, Fedora 36, and later:
+Searches any folder and runs on any distribution with glibc 2.28 or newer, such as Ubuntu 20.04,
+Debian 11, RHEL 8, Fedora 29, and later:
 
 ```bash
 curl -fsSL https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-$(uname -m)-unknown-linux-gnu.tar.gz | tar xz
@@ -102,13 +102,14 @@ brew install yurijmikhalevich/tap/rclip
 
 ### Windows
 
-Download and run the [installer](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip.msi).
+Download and run the installer for [x64](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-x64.msi) or [ARM](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-arm64.msi).
 
 <details>
   <summary>Alternative options (portable and <code>pip</code>)</summary>
 
   For a portable copy, extract [rclip-x86_64-pc-windows-msvc.zip](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-x86_64-pc-windows-msvc.zip)
-  and add the extracted folder to your `PATH`.
+  (x64) or [rclip-aarch64-pc-windows-msvc.zip](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-aarch64-pc-windows-msvc.zip)
+  (ARM) and add the extracted folder to your `PATH`.
 
   ```bash
   pip install rclip
@@ -125,7 +126,7 @@ cd photos && rclip "search query"
 
 <img alt="rclip usage demo" src="https://raw.githubusercontent.com/yurijmikhalevich/rclip/main/resources/rclip-usage.gif" width="640px" />
 
-The first run in a directory indexes its images. rclip indexes on the GPU through Core ML on macOS and through Vulkan on Linux (except in the snap), and on the CPU where there is no GPU it can use. How long it takes depends on the number of images and your hardware: 7 minutes for 50,000 images and 3 hours for 1.28 million on an M1 Max MacBook, or 15 hours for 84,725 photos on a NAS with an Intel Celeron J3455. Later runs only index added or changed images and drop deleted ones; if nothing changed, pass `--no-indexing` (`-n`) to skip the check.
+The first run in a directory indexes its images. rclip indexes on the GPU through Core ML on macOS and on the CPU elsewhere. How long it takes depends on the number of images and your hardware: 7 minutes for 50,000 images and 3 hours for 1.28 million on an M1 Max MacBook, or 15 hours for 84,725 photos on a NAS with an Intel Celeron J3455. Later runs only index added or changed images and drop deleted ones; if nothing changed, pass `--no-indexing` (`-n`) to skip the check.
 
 Video demo: https://www.youtube.com/watch?v=tAJHXOkHidw.
 
