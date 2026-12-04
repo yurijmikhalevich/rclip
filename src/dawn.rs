@@ -45,6 +45,18 @@ struct StringView {
   length: usize,
 }
 
+/// Dawn's C++ `DawnInstanceDescriptor`, whose search paths are a span of string views, laid out like `StringView`.
+#[repr(C)]
+struct DawnInstanceDescriptor {
+  chain: ChainedStruct,
+  search_paths: *const StringView,
+  search_path_count: usize,
+  platform: *const c_void,
+  backend_validation_level: u32,
+  begin_capture_on_startup: bool,
+  logging_callback_info: [usize; 4],
+}
+
 #[repr(C)]
 struct InstanceDescriptor {
   next: *const TogglesDescriptor,
@@ -124,7 +136,9 @@ unsafe extern "C" {
 const STRLEN: usize = usize::MAX;
 const SUCCESS: u32 = 1;
 const WAIT_ANY_ONLY: u32 = 1;
+const DAWN_INSTANCE_DESCRIPTOR: u32 = 0x0005_0006;
 const DAWN_TOGGLES_DESCRIPTOR: u32 = 0x0005_000A;
+const BACKEND_VALIDATION_DISABLED: u32 = 2;
 const FEATURE_LEVEL_CORE: u32 = 2;
 const TIMED_WAIT_ANY: u32 = 1;
 const MICROSOFT: u32 = 0x1414;
@@ -170,7 +184,22 @@ pub struct Dawn {
 impl Dawn {
   pub fn new(dxc: bool) -> Option<Self> {
     let (enabled, disabled) = adapter_toggles(dxc);
-    let toggles = TogglesDescriptor::new(&enabled, &disabled);
+    let mut toggles = TogglesDescriptor::new(&enabled, &disabled);
+    // Dawn looks for FXC's d3dcompiler_47.dll only next to itself and the executable, unless told where Windows keeps it
+    let system = std::env::var("SystemRoot").map(|root| format!("{root}\\System32\\")).unwrap_or_default();
+    let search_path = StringView { data: system.as_ptr().cast(), length: system.len() };
+    let search = DawnInstanceDescriptor {
+      chain: ChainedStruct { next: null(), s_type: DAWN_INSTANCE_DESCRIPTOR },
+      search_paths: &search_path,
+      search_path_count: 1,
+      platform: null(),
+      backend_validation_level: BACKEND_VALIDATION_DISABLED,
+      begin_capture_on_startup: false,
+      logging_callback_info: [0; 4],
+    };
+    if !dxc && !system.is_empty() {
+      toggles.chain.next = &search.chain;
+    }
     // ONNX Runtime waits on its GPU work with timeouts, which an instance allows only with this feature
     let descriptor = InstanceDescriptor { next: &toggles, feature_count: 1, features: &TIMED_WAIT_ANY, limits: null() };
     // SAFETY: a valid descriptor that outlives the call
