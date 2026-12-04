@@ -17,4 +17,11 @@ runs:
         fi
     - uses: ./.github/actions/onnxruntime
       if: runner.os == 'Linux'
+    # rust-cache's key is the same in a manylinux container and on its host, so C objects built against the host's
+    # newer glibc could be restored into the container; the containers set AUDITWHEEL_PLAT
+    - id: platform
+      shell: bash
+      run: echo "name=${AUDITWHEEL_PLAT:-}" >> "$GITHUB_OUTPUT"
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        key: ${{ steps.platform.outputs.name }}
