@@ -1,5 +1,5 @@
 name: Build ONNX Runtime
-description: Builds or restores the static ONNX Runtime libraries for Linux and makes the rclip build link them
+description: Builds or restores the static ONNX Runtime libraries for Linux and Windows and makes the rclip build link them
 
 runs:
   using: composite
@@ -18,10 +18,18 @@ runs:
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        if ! command -v ninja > /dev/null; then
+        if [ "$RUNNER_OS" = Linux ] && ! command -v ninja > /dev/null; then
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build
         fi
         scripts/build_onnxruntime.sh ~/onnxruntime
     - shell: bash
-      run: echo "ORT_LIB_LOCATION=$HOME/onnxruntime" >> "$GITHUB_ENV"
+      run: |
+        if [ "$RUNNER_OS" = Windows ]; then
+          echo "ORT_LIB_LOCATION=$(cygpath -w ~/onnxruntime)" >> "$GITHUB_ENV"
+          # ONNX Runtime is built with the static C and C++ runtime, so rclip links it too, and runs on Windows
+          # without the Visual C++ Redistributable
+          echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+        else
+          echo "ORT_LIB_LOCATION=$HOME/onnxruntime" >> "$GITHUB_ENV"
+        fi

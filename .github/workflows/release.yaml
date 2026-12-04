@@ -103,6 +103,12 @@ jobs:
           tool: cargo-auditable@0.7.7
       # cargo-auditable records the crates compiled into the binary, which the SBOM is generated from
       - run: cargo auditable build --release --locked
+      # the binaries link the C and C++ runtime statically, so they run without the Visual C++ Redistributable
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          llvm-readobj --coff-imports target/release/rclip.exe | tee imports.txt | grep 'Name:'
+          ! grep -iE 'Name: (vcruntime|msvcp)' imports.txt
       - uses: actions/upload-artifact@v7
         with:
           name: binary-${{ matrix.target }}

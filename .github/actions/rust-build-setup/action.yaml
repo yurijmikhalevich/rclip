@@ -23,7 +23,7 @@ runs:
           sudo apt-get install -y --no-install-recommends nasm
         fi
     - uses: ./.github/actions/onnxruntime
-      if: runner.os == 'Linux'
+      if: runner.os != 'macOS'
     # rust-cache's key is the same in a manylinux container and on its host, so C objects built against the host's
     # newer glibc could be restored into the container; the containers set AUDITWHEEL_PLAT
     - id: platform
