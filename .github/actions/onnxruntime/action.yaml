@@ -30,6 +30,8 @@ runs:
         path: ~/onnxruntime
         key: ${{ steps.cache.outputs.cache-primary-key }}
     - shell: bash
+      run: find ~/onnxruntime -name '*.lib' | sort
+    - shell: bash
       run: |
         if [ "$RUNNER_OS" = Windows ]; then
           echo "ORT_LIB_LOCATION=$(cygpath -w ~/onnxruntime)" >> "$GITHUB_ENV"
