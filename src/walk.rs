@@ -48,13 +48,15 @@ impl PathFilter {
     for pattern in excludes {
       // gitignore reads these as a comment, as nothing, or as paths that never match, so they would exclude nothing
       // without saying so; a backslash before a letter or digit is a Windows separator, which gitignore reads as an
-      // escape
+      // escape, and an absolute path, such as a tab-completed one, is read as a path under the current directory
       let body = pattern.strip_prefix('!').unwrap_or(pattern);
       if pattern.starts_with('#')
         || body.trim_start_matches('/').trim().is_empty()
         || body.starts_with("./")
         || body.starts_with("../")
         || body.as_bytes().windows(2).any(|pair| pair[0] == b'\\' && pair[1].is_ascii_alphanumeric())
+        || body.get(1..3) == Some(":/")
+        || std::env::current_dir().is_ok_and(|cwd| cwd.parent().is_some() && Path::new(body).starts_with(cwd))
       {
         bail!(
           "invalid --exclude pattern {pattern:?}: patterns are gitignore patterns matched from the current directory, \
@@ -576,6 +578,11 @@ mod tests {
     for pattern in ["#recycle/", " ", "!", "/", "!/", "./x/", "../x/", "trips\\2019"] {
       assert!(PathFilter::new(&[pattern.into()], false).is_err());
     }
+    let cwd = std::env::current_dir().unwrap().join("x/").to_str().unwrap().to_string();
+    for pattern in [cwd, "C:/Photos/x/".into()] {
+      assert!(PathFilter::new(&[pattern], false).is_err());
+    }
+    assert!(PathFilter::new(&["/x/".into()], false).is_ok());
   }
 
   #[test]
