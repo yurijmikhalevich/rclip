@@ -24,7 +24,7 @@ jobs:
         run: |
           cargo build --release --locked
           cp target/release/rclip rclip-cpu
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         id: webgpu
         with:
           path: ${{ runner.temp }}/onnxruntime-webgpu
@@ -36,9 +36,18 @@ jobs:
             scripts/build_onnxruntime.sh > scripts/build_onnxruntime_webgpu.sh
           grep -q USE_WEBGPU scripts/build_onnxruntime_webgpu.sh
           bash scripts/build_onnxruntime_webgpu.sh "$RUNNER_TEMP/onnxruntime-webgpu"
+      # saved right away, so that a later step failing doesn't cost another hour-long build
+      - if: steps.webgpu.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/onnxruntime-webgpu
+          key: ${{ steps.webgpu.outputs.cache-primary-key }}
       - name: Build rclip with WebGPU
         run: |
-          ORT_LIB_LOCATION="$RUNNER_TEMP/onnxruntime-webgpu" CARGO_TARGET_DIR=target-webgpu \
+          # Dawn's logging and sleeping moved to dawn_shared_utils, which ort 2.0.0-rc.15 doesn't link
+          utils=$(find "$RUNNER_TEMP/onnxruntime-webgpu" -name libdawn_shared_utils.a)
+          test -n "$utils"
+          ORT_LIB_LOCATION="$RUNNER_TEMP/onnxruntime-webgpu" CARGO_TARGET_DIR=target-webgpu RUSTFLAGS="-C link-arg=$utils" \
             cargo build --release --features ort/webgpu
           cp target-webgpu/release/rclip rclip-webgpu
       - name: Compare sizes and linked libraries
