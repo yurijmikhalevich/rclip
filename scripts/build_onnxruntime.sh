@@ -49,3 +49,9 @@ fi
 mkdir -p "$output"
 # ort finds the libraries by their paths in the build directory
 (cd "$work/build" && find . \( -name '*.a' -o -name '*.lib' \) -exec cp --parents -t "$output/" {} +)
+if [[ ${OS:-} == Windows_NT ]]; then
+  # ort looks for protobuf's utf8_range libraries under protobuf's Release folder rather than in their own, and then in
+  # protobuf's Release folder itself
+  protobuf=$output/_deps/protobuf-build
+  cp "$protobuf"/third_party/utf8_range/Release/*.lib "$protobuf/Release/"
+fi
