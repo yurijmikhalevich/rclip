@@ -32,7 +32,7 @@ jobs:
       - name: Build ONNX Runtime with WebGPU, Dawn linked in, and only Dawn's Vulkan backend
         if: steps.webgpu.outputs.cache-hit != 'true'
         run: |
-          sed 's|-Donnxruntime_CLIENT_PACKAGE_BUILD=ON|& -Donnxruntime_USE_WEBGPU=ON -DDAWN_USE_X11=OFF -DDAWN_USE_WAYLAND=OFF -DDAWN_ENABLE_OPENGLES=OFF -DDAWN_ENABLE_DESKTOP_GL=OFF|' \
+          sed 's|-Donnxruntime_CLIENT_PACKAGE_BUILD=ON|& -Donnxruntime_USE_WEBGPU=ON -DDAWN_USE_X11=OFF -DDAWN_USE_WAYLAND=OFF -DDAWN_ENABLE_OPENGLES=OFF -DDAWN_ENABLE_DESKTOP_GL=OFF -DCMAKE_CXX_FLAGS=-Wno-error=unused-parameter|' \
             scripts/build_onnxruntime.sh > scripts/build_onnxruntime_webgpu.sh
           grep -q USE_WEBGPU scripts/build_onnxruntime_webgpu.sh
           bash scripts/build_onnxruntime_webgpu.sh "$RUNNER_TEMP/onnxruntime-webgpu"
