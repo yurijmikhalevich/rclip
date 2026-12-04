@@ -53,9 +53,13 @@ while status["status"] not in ("done", "failed"):
 assert status["status"] == "done", status
 os.makedirs(destination)
 archive = destination + ".tar.gz"
-subprocess.run(
-  ["curl", "-sSfL", "--retry", "5", "--retry-all-errors", "-C", "-", "-o", archive, status["fetch_url"]], check=True
-)
+# RHEL 8's curl has no --retry-all-errors, so this retries every error, such as a dropped connection; -C - resumes
+for _ in range(5):
+  if subprocess.run(["curl", "-sSfL", "-C", "-", "-o", archive, status["fetch_url"]]).returncode == 0:
+    break
+  time.sleep(15)
+else:
+  sys.exit("couldn't download the ONNX Runtime sources")
 subprocess.run(["tar", "xzf", archive, "-C", destination, "--strip-components=1"], check=True)
 actual = tree(destination).hex()
 assert actual == TREE_HASH, f"the sources hash to {actual}, expected {TREE_HASH}"
