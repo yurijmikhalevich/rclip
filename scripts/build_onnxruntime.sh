@@ -40,7 +40,8 @@ cmake --build "$work/build" --config Release --parallel
 # ort links re2, which the default target doesn't build. Visual Studio's solution leaves it out, so MSBuild builds its
 # project there.
 if [[ ${OS:-} == Windows_NT ]]; then
-  msbuild=$(sed -n 's/^CMAKE_MAKE_PROGRAM:[A-Z]*=//p' "$work/build/CMakeCache.txt" | tr -d '\r')
+  msbuild=$("C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' \
+    -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | tr -d '\r' | head -n 1)
   "$msbuild" "$work/build/_deps/re2-build/re2.vcxproj" -p:Configuration=Release -m
 else
   cmake --build "$work/build" --target re2
