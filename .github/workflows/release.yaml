@@ -96,7 +96,10 @@ jobs:
           dnf install -y nasm ninja-build openssl-devel
           curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2 # v2.90.2
+          # install-action's aarch64 build needs a newer glibc
+          ~/.cargo/bin/cargo install --locked cargo-auditable@0.7.7
+      - if: ${{ !matrix.container }}
+        uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2 # v2.90.2
         with:
           tool: cargo-auditable@0.7.7
       - uses: ./.github/actions/rust-build-setup
