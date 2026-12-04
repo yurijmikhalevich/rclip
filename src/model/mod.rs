@@ -90,7 +90,7 @@ impl Model {
     if download::use_coreml_for_visual_index() {
       return Ok(IndexEncoder::CoreMl(coreml::CoreMlModel::load(&self.files.visual_coreml())?));
     }
-    Ok(IndexEncoder::Onnx(OnnxModel::load(&self.files.visual())?))
+    Ok(IndexEncoder::Onnx(OnnxModel::load_for_indexing(&self.files.visual())?))
   }
 
   pub fn text_features(&self, texts: &[&str]) -> Result<Vec<f32>> {

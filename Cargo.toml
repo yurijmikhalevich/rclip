@@ -11,8 +11,14 @@ readme = "README.md"
 keywords = ["image-search", "clip", "semantic-search", "photography", "cli"]
 categories = ["command-line-utilities", "multimedia::images"]
 
+[features]
+# Indexes on the GPU through ONNX Runtime's WebGPU execution provider. It needs the ONNX Runtime that
+# scripts/build_onnxruntime.sh builds on Linux; the prebuilt ones would make rclip depend on Dawn's shared library.
+webgpu = ["ort/webgpu", "dep:ash"]
+
 [dependencies]
 anyhow = "1"
+ash = { version = "0.38", default-features = false, features = ["loaded"], optional = true }
 base64 = "0.23"
 clap = { version = "4.6", features = ["derive", "wrap_help"] }
 crossbeam-channel = "0.5"

@@ -10,6 +10,19 @@ fn main() {
   if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
     link_compiler_runtime();
   }
+  if std::env::var_os("CARGO_FEATURE_WEBGPU").is_some() {
+    link_dawn_utils();
+  }
+}
+
+/// ort links the Dawn libraries of an ONNX Runtime built with WebGPU except its utilities, which the others need.
+/// Link arguments come after all the libraries, so the linker finds what those need in them.
+fn link_dawn_utils() {
+  println!("cargo:rerun-if-env-changed=ORT_LIB_LOCATION");
+  let onnxruntime = std::env::var("ORT_LIB_LOCATION").expect("the webgpu feature needs ORT_LIB_LOCATION");
+  for library in ["utils/libdawn_shared_utils.a", "dawn/utils/libdawn_system_utils.a"] {
+    println!("cargo:rustc-link-arg={onnxruntime}/_deps/dawn-build/src/{library}");
+  }
 }
 
 /// Builds LibRaw with lossy (JPEG) and deflate DNG support.

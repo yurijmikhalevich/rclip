@@ -9,7 +9,7 @@ runs:
       shell: bash
     - uses: ./.github/actions/rust-build-setup
     - name: Build the end-to-end tests
-      run: cargo test --release --locked --test e2e --no-run
+      run: cargo test --release --locked --test e2e --no-run ${{ env.FEATURES }}
       shell: bash
     # Found before `cargo test`, which puts its own build of rclip first on PATH on Windows
     - name: Find the installed rclip
@@ -29,5 +29,5 @@ runs:
         $rclip = (Get-Command rclip).Source
         "RCLIP_TEST_RCLIP=$rclip" >> $env:GITHUB_ENV
         & $rclip --version
-    - run: cargo test --release --locked --test e2e
+    - run: cargo test --release --locked --test e2e ${{ env.FEATURES }}
       shell: bash
