@@ -1,0 +1,71 @@
+# An experiment, not for main: how much linking WebGPU, with Dawn built in, into rclip's own ONNX Runtime grows the
+# Linux binary, whether it stays one file, and whether it slows down starting and searching without the GPU.
+name: static-dawn
+on:
+  push:
+    branches:
+      - bench/static-dawn
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      # restores or builds rclip's ONNX Runtime as releases do, and points ORT_LIB_LOCATION at it
+      - name: Free disk space for two ONNX Runtime builds
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+      - uses: ./.github/actions/rust-build-setup
+      - name: Build rclip as releases do
+        run: |
+          cargo build --release --locked
+          cp target/release/rclip rclip-cpu
+      - uses: actions/cache@v6
+        id: webgpu
+        with:
+          path: ${{ runner.temp }}/onnxruntime-webgpu
+          key: onnxruntime-webgpu-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build_onnxruntime.sh', 'scripts/fetch_onnxruntime_source.py', '.github/workflows/static-dawn.yaml') }}
+      - name: Build ONNX Runtime with WebGPU, Dawn linked in, and only Dawn's Vulkan backend
+        if: steps.webgpu.outputs.cache-hit != 'true'
+        run: |
+          sed 's|-Donnxruntime_CLIENT_PACKAGE_BUILD=ON|& -Donnxruntime_USE_WEBGPU=ON -DDAWN_USE_X11=OFF -DDAWN_USE_WAYLAND=OFF -DDAWN_ENABLE_OPENGLES=OFF -DDAWN_ENABLE_DESKTOP_GL=OFF|' \
+            scripts/build_onnxruntime.sh > build_onnxruntime_webgpu.sh
+          grep -q USE_WEBGPU build_onnxruntime_webgpu.sh
+          bash build_onnxruntime_webgpu.sh "$RUNNER_TEMP/onnxruntime-webgpu"
+      - name: Build rclip with WebGPU
+        run: |
+          ORT_LIB_LOCATION="$RUNNER_TEMP/onnxruntime-webgpu" CARGO_TARGET_DIR=target-webgpu \
+            cargo build --release --features ort/webgpu
+          cp target-webgpu/release/rclip rclip-webgpu
+      - name: Compare sizes and linked libraries
+        run: |
+          for binary in rclip-cpu rclip-webgpu; do
+            echo "$binary: $(stat -c %s "$binary") bytes, $(gzip -9c "$binary" | wc -c) gzipped"
+            ldd "$binary"
+          done
+          echo "WebGPU provider in rclip-webgpu: $(grep -c -a WebGpuExecutionProvider rclip-webgpu) matches"
+          echo "Dawn in rclip-webgpu: $(grep -c -a 'dawn::native' rclip-webgpu) matches"
+      - name: Compare starting and searching without the GPU
+        env:
+          RCLIP_DATADIR: ${{ runner.temp }}/rclip-data
+        run: |
+          sudo apt-get install -y --no-install-recommends hyperfine
+          mkdir images
+          python3 -I - images <<'EOF'
+          import random, struct, sys, zlib
+          def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+          for index in range(50):
+            rows = b"".join(b"\0" + bytes(random.randrange(256) for _ in range(64 * 3)) for _ in range(64))
+            png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 2, 0, 0, 0))
+            png += chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+            open(f"{sys.argv[1]}/{index}.png", "wb").write(png)
+          EOF
+          cd images
+          ../rclip-cpu cat
+          ../rclip-webgpu -n cat
+          hyperfine --warmup 3 --runs 30 '../rclip-cpu -n cat' '../rclip-webgpu -n cat' '../rclip-cpu --version' '../rclip-webgpu --version'
