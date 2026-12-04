@@ -6,18 +6,22 @@ runs:
   steps:
     - id: image
       shell: bash
-      run: echo "name=$ImageOS" >> "$GITHUB_OUTPUT"
+      # the manylinux containers set AUDITWHEEL_PLAT
+      run: echo "name=${AUDITWHEEL_PLAT:-$ImageOS}" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@v6
       id: cache
       with:
-        path: ${{ runner.temp }}/onnxruntime
+        # in a container, runner.temp is the host's path
+        path: ~/onnxruntime
         key: onnxruntime-${{ steps.image.outputs.name }}-${{ runner.arch }}-${{ hashFiles('scripts/build_onnxruntime.sh', 'scripts/fetch_onnxruntime_source.py') }}
     - name: Build ONNX Runtime
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends ninja-build
-        scripts/build_onnxruntime.sh "$RUNNER_TEMP/onnxruntime"
+        if ! command -v ninja > /dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build
+        fi
+        scripts/build_onnxruntime.sh ~/onnxruntime
     - shell: bash
-      run: echo "ORT_LIB_LOCATION=$RUNNER_TEMP/onnxruntime" >> "$GITHUB_ENV"
+      run: echo "ORT_LIB_LOCATION=$HOME/onnxruntime" >> "$GITHUB_ENV"
