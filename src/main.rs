@@ -42,7 +42,7 @@ fn run(options: &Options) -> Result<ExitCode> {
   }
 
   let directory = current_directory()?;
-  let filter = PathFilter::new(&args.exclude, args.experimental_raw_support)?;
+  let filter = PathFilter::new(&args.exclude)?;
   if snap::is_snap() {
     snap::check_permissions(&directory, true);
   }
@@ -61,12 +61,7 @@ fn run(options: &Options) -> Result<ExitCode> {
       MaxImagePixels::Disabled => None,
       MaxImagePixels::Limit(limit) => Some(limit),
     };
-    let index_options = index::IndexOptions {
-      batch_size: args.indexing_batch_size,
-      raw_support: args.experimental_raw_support,
-      max_pixels,
-      workers,
-    };
+    let index_options = index::IndexOptions { batch_size: args.indexing_batch_size, max_pixels, workers };
     let encoder = || -> Result<index::Encoder> {
       let encoder = model.index_encoder()?;
       Ok(Box::new(move |batch| encoder.encode(batch)))

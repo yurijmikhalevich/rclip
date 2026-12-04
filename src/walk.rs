@@ -36,12 +36,11 @@ pub const DEFAULT_EXCLUDES: &[&str] = &[
 pub struct PathFilter {
   /// Matches paths relative to the searched directory.
   excludes: Gitignore,
-  extensions: HashSet<&'static str>,
 }
 
 impl PathFilter {
   /// `excludes` are gitignore patterns applied after [`DEFAULT_EXCLUDES`].
-  pub fn new(excludes: &[String], raw_support: bool) -> Result<Self> {
+  pub fn new(excludes: &[String]) -> Result<Self> {
     let mut builder = GitignoreBuilder::new("");
     // Cameras and Windows write upper-case names, such as IMG_0001.CR2 and $Recycle.Bin, which `*.cr2` should match.
     builder.case_insensitive(true)?;
@@ -68,21 +67,7 @@ impl PathFilter {
     for pattern in DEFAULT_EXCLUDES.iter().copied().chain(excludes.iter().map(String::as_str)) {
       builder.add_line(None, pattern).with_context(|| format!("invalid --exclude pattern {pattern:?}"))?;
     }
-    let mut extensions: HashSet<&'static str> = IMAGE_EXT.iter().copied().collect();
-    if raw_support {
-      extensions.extend(IMAGE_RAW_EXT);
-    }
-    Ok(PathFilter { excludes: builder.build().context("invalid --exclude patterns")?, extensions })
-  }
-
-  pub fn is_image_name(&self, name: &str) -> bool {
-    match name.rsplit_once('.') {
-      Some((stem, extension)) if !stem.is_empty() => {
-        // extensions are ASCII, so ASCII lowercasing compares them exactly
-        self.extensions.contains(extension.to_ascii_lowercase().as_str())
-      }
-      _ => false,
-    }
+    Ok(PathFilter { excludes: builder.build().context("invalid --exclude patterns")? })
   }
 
   /// Whether the walk skips `relative`, a path relative to the walk root whose parent directories it entered.
@@ -285,7 +270,7 @@ fn list_dirs(root: Dir, scan: impl Fn(Dir) -> Listing + Sync, mut visit: impl Fn
 }
 
 fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir>) -> Listing {
-  let (mut found, mut subdirs) = (Vec::new(), Vec::new());
+  let (mut found, mut subdirs, mut raws, mut processed) = (Vec::new(), Vec::new(), Vec::new(), HashSet::new());
   let start = Instant::now();
   let entries = match list_dir(&dir) {
     Ok(entries) => entries,
@@ -296,9 +281,11 @@ fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir
     first_entry.get_or_insert_with(|| start.elapsed());
     let entry = match entry {
       Ok(entry) => entry,
-      // the rest of the listing is lost, so the directory's images are kept as they are
+      // The rest of the listing is lost, so the directory's images are kept as they are. A RAW file listed so far is
+      // dropped too, since its JPEG may be in the lost part.
       Err(error) => {
         found.push(Found::Issue(WalkIssue::UnreadableDir(dir, error)));
+        raws.clear();
         break;
       }
     };
@@ -357,11 +344,40 @@ fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir
         continue;
       }
       subdirs.push((path, Arc::new(RealDir { path: real_path, parent: Some(Arc::clone(real_dir)) })));
-    } else if !skipped_as_file && filter.is_image_name(name) {
-      found.push(Found::File { path, stamp });
+    } else if !skipped_as_file && let Some((stem, kind)) = image_kind(name) {
+      match kind {
+        ImageKind::Processed => {
+          processed.insert(stem.to_lowercase());
+          found.push(Found::File { path, stamp });
+        }
+        ImageKind::Raw => raws.push((stem.to_lowercase(), Found::File { path, stamp })),
+      }
     }
   }
+  // A RAW file next to an image with the same name, usually the camera's JPEG, would show up as a duplicate. Names are
+  // compared ignoring case, as extensions are, since export tools may change it.
+  found.extend(raws.into_iter().filter(|(stem, _)| !processed.contains(stem)).map(|(_, raw)| raw));
   (found, subdirs, first_entry.unwrap_or_else(|| start.elapsed()))
+}
+
+#[derive(Debug, PartialEq)]
+enum ImageKind {
+  Processed,
+  Raw,
+}
+
+/// The name's stem and kind, if it names an image rclip indexes.
+fn image_kind(name: &str) -> Option<(&str, ImageKind)> {
+  let (stem, extension) = name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty())?;
+  // extensions are ASCII, so ASCII lowercasing compares them exactly
+  let extension = extension.to_ascii_lowercase();
+  if IMAGE_EXT.contains(&extension.as_str()) {
+    Some((stem, ImageKind::Processed))
+  } else if IMAGE_RAW_EXT.contains(&extension.as_str()) {
+    Some((stem, ImageKind::Raw))
+  } else {
+    None
+  }
 }
 
 fn join(dir: &str, name: &str) -> String {
@@ -433,13 +449,27 @@ mod tests {
 
   #[test]
   fn matches_image_names_like_the_python_regex() {
-    let filter = PathFilter::new(&[], false).unwrap();
-    assert!(filter.is_image_name("a.jpg"));
-    assert!(filter.is_image_name("a.b.JPEG"));
-    assert!(!filter.is_image_name(".jpg"));
-    assert!(!filter.is_image_name("a.txt"));
-    assert!(!filter.is_image_name("a.arw"));
-    assert!(PathFilter::new(&[], true).unwrap().is_image_name("a.ARW"));
+    assert_eq!(image_kind("a.jpg"), Some(("a", ImageKind::Processed)));
+    assert_eq!(image_kind("a.b.JPEG"), Some(("a.b", ImageKind::Processed)));
+    assert_eq!(image_kind("a.ARW"), Some(("a", ImageKind::Raw)));
+    assert_eq!(image_kind(".jpg"), None);
+    assert_eq!(image_kind("a.txt"), None);
+  }
+
+  #[test]
+  fn skips_raw_files_next_to_an_image_with_the_same_name_unless_it_is_excluded() {
+    let root = tempfile::tempdir().unwrap();
+    for path in ["a.CR2", "a.JPG", "b.nef", "c.dng", "c.txt", "d.arw", "x/d.jpg", "e.raf", "e.png", "F.orf", "f.jpg"] {
+      touch(root.path(), path);
+    }
+    assert_eq!(
+      walked(root.path(), &PathFilter::new(&[]).unwrap()),
+      ["a.JPG", "b.nef", "c.dng", "d.arw", "e.png", "f.jpg", "x/d.jpg"]
+    );
+    assert_eq!(
+      walked(root.path(), &PathFilter::new(&["*.jpg".into()]).unwrap()),
+      ["F.orf", "a.CR2", "b.nef", "c.dng", "d.arw", "e.png"]
+    );
   }
 
   #[test]
@@ -462,9 +492,9 @@ mod tests {
     ] {
       touch(root.path(), path);
     }
-    assert_eq!(walked(root.path(), &PathFilter::new(&[], false).unwrap()), ["a.jpg", "x/f.png"]);
+    assert_eq!(walked(root.path(), &PathFilter::new(&[]).unwrap()), ["a.jpg", "x/f.png"]);
     assert_eq!(
-      walked(root.path(), &PathFilter::new(&["!.*".into()], false).unwrap()),
+      walked(root.path(), &PathFilter::new(&["!.*".into()]).unwrap()),
       [".b.jpg", ".hidden/c.jpg", "a.jpg", "x/f.png"]
     );
   }
@@ -477,7 +507,7 @@ mod tests {
       for path in ["a.jpg", "nested/b.jpg", ".hidden.jpg", "node_modules/c.jpg"] {
         touch(&base, path);
       }
-      assert_eq!(walked(&base, &PathFilter::new(&[], false).unwrap()), ["a.jpg", "nested/b.jpg"]);
+      assert_eq!(walked(&base, &PathFilter::new(&[]).unwrap()), ["a.jpg", "nested/b.jpg"]);
     }
   }
 
@@ -497,7 +527,7 @@ mod tests {
       }
     }
     expected.sort();
-    assert_eq!(walked(root.path(), &PathFilter::new(&[], false).unwrap()), expected);
+    assert_eq!(walked(root.path(), &PathFilter::new(&[]).unwrap()), expected);
   }
 
   #[test]
@@ -517,7 +547,7 @@ mod tests {
     for path in ["a.jpg", "b.jpg", "nested/c.jpg"] {
       touch(root.path(), path);
     }
-    let (root, filter) = (root.path().to_str().unwrap(), PathFilter::new(&[], false).unwrap());
+    let (root, filter) = (root.path().to_str().unwrap(), PathFilter::new(&[]).unwrap());
     let mut visited = 0;
     walk(root, &filter, |_| {
       visited += 1;
@@ -535,7 +565,7 @@ mod tests {
         touch(root.path(), &format!("b{branch}/d{dir}/a.jpg"));
       }
     }
-    let (root, filter) = (root.path().to_str().unwrap(), PathFilter::new(&[], false).unwrap());
+    let (root, filter) = (root.path().to_str().unwrap(), PathFilter::new(&[]).unwrap());
     for limit in [1, 5, 50, 300] {
       let mut visited = 0;
       walk(root, &filter, |_| {
@@ -572,29 +602,29 @@ mod tests {
       touch(root.path(), path);
     }
     let excludes = ["*.cr2", "!keep/*.cr2", "archive/", "trips/old/", "file", "!@eaDir/"].map(String::from);
-    let filter = PathFilter::new(&excludes, true).unwrap();
+    let filter = PathFilter::new(&excludes).unwrap();
     assert_eq!(walked(root.path(), &filter), ["@eaDir/i.jpg", "b.jpg", "keep/g.cr2", "x/trips/old/f.jpg"]);
-    assert!(PathFilter::new(&["[z-a]".into()], false).is_err());
+    assert!(PathFilter::new(&["[z-a]".into()]).is_err());
     for pattern in ["#recycle/", " ", "!", "/", "!/", "./x/", "../x/", "trips\\2019"] {
-      assert!(PathFilter::new(&[pattern.into()], false).is_err());
+      assert!(PathFilter::new(&[pattern.into()]).is_err());
     }
     let cwd = std::env::current_dir().unwrap().join("x/").to_str().unwrap().to_string();
     for pattern in [cwd, "C:/Photos/x/".into()] {
-      assert!(PathFilter::new(&[pattern], false).is_err());
+      assert!(PathFilter::new(&[pattern]).is_err());
     }
-    assert!(PathFilter::new(&["/x/".into()], false).is_ok());
+    assert!(PathFilter::new(&["/x/".into()]).is_ok());
   }
 
   #[test]
   fn excludes_indexed_files_the_same_way() {
-    let filter = PathFilter::new(&[], false).unwrap();
+    let filter = PathFilter::new(&[]).unwrap();
     let is_excluded = |filepath, directory| filter.is_excluded(&native(filepath), &native(directory));
     assert!(is_excluded("/p/.hidden/a.jpg", "/p"));
     assert!(is_excluded("/p/x/.a.jpg", "/p"));
     assert!(is_excluded("/p/x/node_modules/a.jpg", "/p"));
     assert!(!is_excluded("/p/x/a.jpg", "/p"));
     assert!(!is_excluded("/node_modules/p/a.jpg", "/node_modules/p"));
-    let filter = PathFilter::new(&["archive/".into(), "!archive/a.jpg".into(), "*.PNG".into()], false).unwrap();
+    let filter = PathFilter::new(&["archive/".into(), "!archive/a.jpg".into(), "*.PNG".into()]).unwrap();
     let is_excluded = |filepath| filter.is_excluded(&native(filepath), &native("/p"));
     assert!(is_excluded("/p/x/Archive/a.jpg"));
     assert!(is_excluded("/p/b.png"));
@@ -613,7 +643,7 @@ mod tests {
     symlink(outside.path().join("shared"), root.path().join("album1")).unwrap();
     symlink(outside.path().join("shared"), root.path().join("album2")).unwrap();
     symlink(root.path().join("album2"), outside.path().join("shared/back")).unwrap();
-    let paths = walked(root.path(), &PathFilter::new(&[], false).unwrap());
+    let paths = walked(root.path(), &PathFilter::new(&[]).unwrap());
     assert_eq!(paths, ["a/b.jpg", "album1/c.jpg", "album2/c.jpg"]);
   }
 
@@ -625,7 +655,7 @@ mod tests {
     for path in ["a.jpg", "locked/b.jpg", "locked/nested/c.jpg", "z/d.jpg"] {
       touch(root.path(), path);
     }
-    let (locked, filter) = (root.path().join("locked"), PathFilter::new(&[], false).unwrap());
+    let (locked, filter) = (root.path().join("locked"), PathFilter::new(&[]).unwrap());
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
     if !fs::read_dir(&locked).is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied) {
       // A privileged user, such as root in a container, can read it anyway, so there is nothing to check.
@@ -645,7 +675,7 @@ mod tests {
     touch(root.path(), "a.jpg");
     // A symlink to itself can't be resolved, so reading its type would report it.
     std::os::unix::fs::symlink(".loop", root.path().join(".loop")).unwrap();
-    let filter = PathFilter::new(&[], false).unwrap();
+    let filter = PathFilter::new(&[]).unwrap();
     assert_eq!(walked(root.path(), &filter), ["a.jpg"]);
     assert!(unreadable(root.path(), &filter).is_empty());
   }
@@ -655,7 +685,7 @@ mod tests {
   fn reports_symlinks_to_inaccessible_targets_and_skips_dangling_ones() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let (root, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let (locked, filter) = (outside.path().join("locked"), PathFilter::new(&[], false).unwrap());
+    let (locked, filter) = (outside.path().join("locked"), PathFilter::new(&[]).unwrap());
     for path in ["a.jpg", "nested/b.jpg"] {
       touch(&locked, path);
     }

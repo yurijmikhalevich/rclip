@@ -1,2 +1,0 @@
-score	filepath
-0.315	"<test_images_dir>boats on a lake.png"
