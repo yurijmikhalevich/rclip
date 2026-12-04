@@ -39,9 +39,6 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install --upgrade rclip
-        if: startsWith(matrix.os, 'ubuntu-')
-      - run: pip install --upgrade rclip
-        if: ${{ !startsWith(matrix.os, 'ubuntu-') }}
       - uses: ./.github/actions/test-system-rclip
         # Authenticate Hugging Face Hub requests to avoid the anonymous per-IP rate limit, which is
         # shared with other GitHub-hosted runners and fails the tests with HTTP 429.
