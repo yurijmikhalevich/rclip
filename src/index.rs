@@ -27,7 +27,7 @@ use indicatif::{ProgressBar, ProgressDrawTarget, ProgressStyle};
 use sha2::{Digest, Sha256};
 
 use crate::db::{Db, NewImage};
-use crate::imaging::{self, IMAGE_EXT, IMAGE_RAW_EXT, ImageError, preprocess};
+use crate::imaging::{self, ImageError, preprocess};
 use crate::model::VECTOR_SIZE;
 use crate::walk::{self, FileEntry, PathFilter, WalkIssue};
 
@@ -39,7 +39,6 @@ pub const MAX_LOADING_WORKERS: usize = 16;
 
 pub struct IndexOptions {
   pub batch_size: usize,
-  pub raw_support: bool,
   pub max_pixels: Option<u64>,
   pub workers: usize,
 }
@@ -266,12 +265,6 @@ impl Indexer<'_> {
 
   fn scan(&mut self, entry: FileEntry, jobs: &Sender<Job>, in_flight: &mut usize) -> Result<()> {
     self.progress.inc(1);
-    if self.options.raw_support
-      && IMAGE_RAW_EXT.contains(&imaging::file_extension(&entry.path).as_str())
-      && has_processed_sibling(&entry.path)
-    {
-      return Ok(());
-    }
     if self.scanned.is_multiple_of(COMMIT_EVERY) {
       self.db.commit()?;
     }
@@ -425,18 +418,6 @@ fn hash_head_and_tail(mut file: impl Read + Seek) -> std::io::Result<String> {
   Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-/// Whether a processed image (e.g. a JPEG) with the same name sits next to a RAW file.
-fn has_processed_sibling(raw_path: &str) -> bool {
-  let stem = match raw_path.rsplit_once('.') {
-    Some((stem, _)) => stem,
-    None => raw_path,
-  };
-  IMAGE_EXT.iter().any(|extension| {
-    std::path::Path::new(&format!("{stem}.{extension}")).is_file()
-      || std::path::Path::new(&format!("{stem}.{}", extension.to_ascii_uppercase())).is_file()
-  })
-}
-
 fn skip_message(path: &str, error: &ImageError) -> String {
   match error {
     ImageError::TooLarge { pixels, limit } => too_large_message(path, *pixels, *limit),
@@ -534,7 +515,7 @@ mod tests {
     }
 
     fn index(&self) {
-      self.index_with(&PathFilter::new(&[], false).unwrap(), &self.root(), None);
+      self.index_with(&PathFilter::new(&[]).unwrap(), &self.root(), None);
     }
 
     fn index_with(&self, filter: &PathFilter, directory: &str, max_pixels: Option<u64>) {
@@ -548,7 +529,7 @@ mod tests {
           Ok(embeddings)
         }))
       };
-      let options = IndexOptions { batch_size: 2, raw_support: false, max_pixels, workers: 2 };
+      let options = IndexOptions { batch_size: 2, max_pixels, workers: 2 };
       ensure_index(&self.db, encoder, filter, directory, &options).unwrap();
     }
 
@@ -684,7 +665,7 @@ mod tests {
     let library = Library::new();
     library.write("small.png", &png(10, 10));
     library.write("large.png", &png(50, 10));
-    let filter = PathFilter::new(&[], false).unwrap();
+    let filter = PathFilter::new(&[]).unwrap();
     library.index_with(&filter, &library.root(), Some(100));
     assert_eq!(library.images(), ["small.png"]);
     library.index_with(&filter, &library.root(), None);
@@ -708,7 +689,7 @@ mod tests {
   fn reuses_vectors_without_decoding_the_images_again() {
     let library = Library::new();
     library.write("large.png", &png(50, 10));
-    let filter = PathFilter::new(&[], false).unwrap();
+    let filter = PathFilter::new(&[]).unwrap();
     library.index_with(&filter, &library.root(), None);
     std::fs::copy(library.path("large.png"), library.path("copy.png")).unwrap();
     // decoding the copy would fail, as it is over the pixel limit
@@ -804,9 +785,9 @@ mod tests {
       for (shade, name) in (0..).zip(&all) {
         library.write(&format!("{excluded}/checkout/{name}"), &png(2, shade));
       }
-      let everything = PathFilter::new(&["!.*".into(), "!node_modules/".into()], false).unwrap();
+      let everything = PathFilter::new(&["!.*".into(), "!node_modules/".into()]).unwrap();
       let restricted =
-        PathFilter::new(&excludes.iter().map(|pattern| pattern.to_string()).collect::<Vec<_>>(), false).unwrap();
+        PathFilter::new(&excludes.iter().map(|pattern| pattern.to_string()).collect::<Vec<_>>()).unwrap();
 
       library.index_with(&everything, &root, None);
       assert_eq!(library.browse(&everything, &root), all);
@@ -906,16 +887,6 @@ mod tests {
     );
   }
 
-  #[test]
-  fn detects_processed_siblings_of_raw_files() {
-    let directory = tempfile::tempdir().unwrap();
-    let raw = directory.path().join("a.ARW");
-    std::fs::write(&raw, b"x").unwrap();
-    assert!(!has_processed_sibling(raw.to_str().unwrap()));
-    std::fs::write(directory.path().join("a.JPG"), b"x").unwrap();
-    assert!(has_processed_sibling(raw.to_str().unwrap()));
-  }
-
   #[cfg(unix)]
   #[test]
   fn keeps_images_whose_metadata_cannot_be_read() {
@@ -933,8 +904,8 @@ mod tests {
       std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
       return;
     }
-    let options = IndexOptions { batch_size: 1, raw_support: false, max_pixels: None, workers: 1 };
-    let filter = PathFilter::new(&[], false).unwrap();
+    let options = IndexOptions { batch_size: 1, max_pixels: None, workers: 1 };
+    let filter = PathFilter::new(&[]).unwrap();
     let result = ensure_index(&db, || anyhow::bail!("no model"), &filter, directory.path().to_str().unwrap(), &options);
     std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
     result.unwrap();
