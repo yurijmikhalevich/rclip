@@ -76,6 +76,7 @@ jobs:
           # A binary needs at least the glibc and libstdc++ it was linked against. manylinux_2_28 has RHEL 8's,
           # and its GCC links the parts of its newer libstdc++ that RHEL 8's lacks into the binary. The images are pinned,
           # since their toolchain goes into the released binaries: these were the latest on 2026-12-04, with GCC 14.2.1.
+          # validate.yaml builds in the same images.
           - target: x86_64-unknown-linux-gnu
             runner: ubuntu-22.04
             container: quay.io/pypa/manylinux_2_28_x86_64@sha256:20b14c7172d4a8bb3f24aeb822d14a3b1f8c1868382a4be73f4db74c3df6b2c3
@@ -92,18 +93,14 @@ jobs:
       - uses: actions/checkout@v6
         with:
           submodules: true
+      - uses: ./.github/actions/rust-build-setup
+      # install-action's aarch64 build needs a newer glibc
       - if: matrix.container
-        run: |
-          dnf install -y nasm ninja-build openssl-devel
-          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          # install-action's aarch64 build needs a newer glibc
-          ~/.cargo/bin/cargo install --locked cargo-auditable@0.7.7
+        run: cargo install --locked cargo-auditable@0.7.7
       - if: ${{ !matrix.container }}
         uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2 # v2.90.2
         with:
           tool: cargo-auditable@0.7.7
-      - uses: ./.github/actions/rust-build-setup
       # cargo-auditable records the crates compiled into the binary, which the SBOM is generated from
       - run: cargo auditable build --release --locked
       - uses: actions/upload-artifact@v7

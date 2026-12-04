@@ -68,6 +68,30 @@ jobs:
           cd "$RUNNER_TEMP/old-cpu"
           qemu-x86_64 -cpu Opteron_G1 "$GITHUB_WORKSPACE/target/release/rclip" cat | tee /dev/stderr | sed -n 2p | grep -F cat.jpg
 
+  # The release builds Linux binaries in manylinux containers and Windows ones on ARM too, where the tests don't run.
+  # Building there catches what breaks only there before a release, and on main it caches the ONNX Runtime builds
+  # that releases then reuse instead of spending half an hour on each.
+  release-build:
+    if: github.event_name != 'pull_request' || (github.base_ref == 'main' && !github.event.pull_request.draft)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # the images release.yaml builds in
+          - runner: ubuntu-22.04
+            container: quay.io/pypa/manylinux_2_28_x86_64@sha256:20b14c7172d4a8bb3f24aeb822d14a3b1f8c1868382a4be73f4db74c3df6b2c3
+          - runner: ubuntu-22.04-arm
+            container: quay.io/pypa/manylinux_2_28_aarch64@sha256:d2e43b82ee3779a47db865c05ac239870f58f7426be9ac1ef83058917cffa518
+          - runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: ./.github/actions/rust-build-setup
+      - run: cargo build --release --locked
+
   kitty-copy:
     if: github.event_name != 'pull_request' || (github.base_ref == 'main' && !github.event.pull_request.draft)
     strategy:
