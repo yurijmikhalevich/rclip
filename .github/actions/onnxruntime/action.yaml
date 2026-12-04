@@ -8,7 +8,7 @@ runs:
       shell: bash
       # the manylinux containers set AUDITWHEEL_PLAT
       run: echo "name=${AUDITWHEEL_PLAT:-$ImageOS}" >> "$GITHUB_OUTPUT"
-    - uses: actions/cache@v6
+    - uses: actions/cache/restore@v6
       id: cache
       with:
         # in a container, runner.temp is the host's path
@@ -23,6 +23,12 @@ runs:
           sudo apt-get install -y --no-install-recommends ninja-build
         fi
         scripts/build_onnxruntime.sh ~/onnxruntime
+    # saved right away, so a later step that fails doesn't throw away the build
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ~/onnxruntime
+        key: ${{ steps.cache.outputs.cache-primary-key }}
     - shell: bash
       run: |
         if [ "$RUNNER_OS" = Windows ]; then
