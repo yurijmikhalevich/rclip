@@ -132,7 +132,7 @@ jobs:
         run: |
           $headers = @{ Authorization = "Bearer $env:GH_TOKEN" }
           $url = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/yurijmikhalevich/rclip/releases/latest"
-          $asset = $url.assets | Where-Object { $_.name -like "*.msi" } | Select-Object -First 1
+          $asset = $url.assets | Where-Object { $_.name -like "*.msi" -and $_.name -notlike "*arm64*" } | Select-Object -First 1
           Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "rclip.msi"
           Start-Process msiexec.exe -Wait -ArgumentList "/i rclip.msi /quiet"
       - uses: ./.github/actions/test-system-rclip
