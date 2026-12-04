@@ -25,6 +25,8 @@ runs:
         ES_CREDENTIAL_ID: ${{ inputs.credential-id }}
         ES_TOTP_SECRET: ${{ inputs.totp-secret }}
       run: |
+        # Actions pass a missing secret as an empty string, which eSigner reports only as an invalid authorization grant.
+        if (-not ($env:ES_USERNAME -and $env:ES_PASSWORD -and $env:ES_CREDENTIAL_ID -and $env:ES_TOTP_SECRET)) { throw 'a Windows signing secret is missing' }
         $file = Resolve-Path $env:FILE
         $tool = Join-Path $env:RUNNER_TEMP CodeSignTool
         $signed = Join-Path $env:RUNNER_TEMP signed
