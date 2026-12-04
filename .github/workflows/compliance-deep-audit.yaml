@@ -88,7 +88,7 @@ jobs:
           python -m pip install scancode-toolkit==32.5.0 'pluggy<1.7'
           sudo apt-get update
           sudo apt-get install -y p7zip-full squashfs-tools
-      - name: Download latest archives, MSI, and Snaps
+      - name: Download latest archives, MSIs, and Snaps
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download --pattern 'rclip-*.tar.gz' --pattern 'rclip-*.zip' --pattern '*.msi' --pattern '*.snap' --dir release-artifacts
@@ -98,8 +98,13 @@ jobs:
           for archive in release-artifacts/rclip-*.tar.gz; do
             tar xzf "$archive" -C archives-root
           done
-          7z x -oarchives-root release-artifacts/rclip-*.zip >/dev/null
-          7z x -omsi-root release-artifacts/*.msi >/dev/null
+          # 7z extracts one archive per call
+          for archive in release-artifacts/rclip-*.zip; do
+            7z x -oarchives-root "$archive" >/dev/null
+          done
+          for msi in release-artifacts/*.msi; do
+            7z x -o"msi-root/$(basename "$msi" .msi)" "$msi" >/dev/null
+          done
           unsquashfs -d snap-amd64-root release-artifacts/*-amd64.snap >/dev/null
           unsquashfs -d snap-arm64-root release-artifacts/*-arm64.snap >/dev/null
       - name: Generate informational release artifact ScanCode reports
