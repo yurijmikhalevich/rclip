@@ -14,13 +14,12 @@ work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 if [[ $OSTYPE == msys ]]; then
   python=python
-  # CMake's default generator there, Visual Studio, needs no developer shell
-  # The static runtime is what ONNX Runtime's build.py sets with --enable_msvc_static_runtime. ONNX Runtime takes
-  # standard libraries that don't name kernel32.lib for a OneCore build, which fails to configure without the DLL, so
-  # they're the classic desktop ones.
-  platform=(-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DONNX_USE_MSVC_STATIC_RUNTIME=ON
-    -Dprotobuf_MSVC_STATIC_RUNTIME=ON -DABSL_MSVC_STATIC_RUNTIME=ON
-    "-DCMAKE_CXX_STANDARD_LIBRARIES=kernel32.lib user32.lib gdi32.lib winspool.lib shell32.lib ole32.lib oleaut32.lib uuid.lib comdlg32.lib advapi32.lib")
+  # Visual Studio needs no developer shell; without it, CMake may pick another compiler on PATH, such as MinGW's.
+  # The architecture is the one rclip builds for, and the static runtime is what ONNX Runtime's build.py sets with
+  # --enable_msvc_static_runtime.
+  [[ $(rustc -vV) == *"host: aarch64"* ]] && arch=ARM64 || arch=x64
+  platform=(-G "Visual Studio 17 2022" -A "$arch" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+    -DONNX_USE_MSVC_STATIC_RUNTIME=ON -Dprotobuf_MSVC_STATIC_RUNTIME=ON -DABSL_MSVC_STATIC_RUNTIME=ON)
 else
   python=python3
   platform=(-G Ninja)
