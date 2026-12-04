@@ -105,7 +105,8 @@ pub struct Args {
   pub indexing_batch_size: usize,
 
   /// dir to exclude from search, can be used multiple times; adding this argument overrides the default of
-  /// ("@eaDir", "node_modules", ".git", "System Volume Information")
+  /// ("@eaDir", "node_modules", ".git", "System Volume Information", "$RECYCLE.BIN", "#recycle", "#snapshot",
+  /// "@Recycle", "@Recently-Snapshot")
   #[arg(long)]
   pub exclude_dir: Option<Vec<String>>,
 
