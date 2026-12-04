@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use crossbeam_channel::{bounded, unbounded};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
@@ -45,6 +45,14 @@ impl PathFilter {
     let mut builder = GitignoreBuilder::new("");
     // Cameras and Windows write upper-case names, such as IMG_0001.CR2 and $Recycle.Bin, which `*.cr2` should match.
     builder.case_insensitive(true)?;
+    for pattern in excludes {
+      // gitignore reads these as a comment or nothing, so they would exclude nothing without saying so
+      if pattern.trim().is_empty() || pattern.starts_with('#') {
+        bail!(
+          "invalid --exclude pattern {pattern:?}: a pattern can't be empty, and a leading \"#\" must be escaped as \"\\#\""
+        );
+      }
+    }
     for pattern in DEFAULT_EXCLUDES.iter().copied().chain(excludes.iter().map(String::as_str)) {
       builder.add_line(None, pattern).with_context(|| format!("invalid --exclude pattern {pattern:?}"))?;
     }
@@ -52,7 +60,7 @@ impl PathFilter {
     if raw_support {
       extensions.extend(IMAGE_RAW_EXT);
     }
-    Ok(PathFilter { excludes: builder.build()?, extensions })
+    Ok(PathFilter { excludes: builder.build().context("invalid --exclude patterns")?, extensions })
   }
 
   pub fn is_image_name(&self, name: &str) -> bool {
@@ -289,7 +297,8 @@ fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir
     let path = join(&dir, name);
     let relative = relative_path(&path, root);
     // What's excluded as both a file and a directory, such as each hidden entry, is skipped before reading its type.
-    if filter.skips(relative, false) && filter.skips(relative, true) {
+    let skipped_as_file = filter.skips(relative, false);
+    if skipped_as_file && filter.skips(relative, true) {
       continue;
     }
     let kind = match entry.kind {
@@ -336,7 +345,7 @@ fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir
         continue;
       }
       subdirs.push((path, Arc::new(RealDir { path: real_path, parent: Some(Arc::clone(real_dir)) })));
-    } else if filter.is_image_name(name) && !filter.skips(relative, false) {
+    } else if !skipped_as_file && filter.is_image_name(name) {
       found.push(Found::File { path, stamp });
     }
   }
@@ -554,6 +563,9 @@ mod tests {
     let filter = PathFilter::new(&excludes, true).unwrap();
     assert_eq!(walked(root.path(), &filter), ["@eaDir/i.jpg", "b.jpg", "keep/g.cr2", "x/trips/old/f.jpg"]);
     assert!(PathFilter::new(&["[z-a]".into()], false).is_err());
+    for pattern in ["#recycle/", " "] {
+      assert!(PathFilter::new(&[pattern.into()], false).is_err());
+    }
   }
 
   #[test]
