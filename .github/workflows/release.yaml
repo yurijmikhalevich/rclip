@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       sign_windows:
-        description: Sign the Windows binary and MSI
+        description: Sign the Windows binaries and MSIs
         type: boolean
         default: false
 
@@ -81,6 +81,8 @@ jobs:
             runner: macos-15
           - target: x86_64-pc-windows-msvc
             runner: windows-2022
+          - target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
@@ -112,6 +114,8 @@ jobs:
             runner: macos-15
           - target: x86_64-pc-windows-msvc
             runner: windows-2022
+          - target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
@@ -181,6 +185,8 @@ jobs:
             runner: macos-15
           - target: x86_64-pc-windows-msvc
             runner: windows-2022
+          - target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
@@ -302,47 +308,62 @@ jobs:
     if: >-
       (github.event_name == 'push' && needs.parse_tag.outputs.is_stable_version == 'true') ||
       github.event_name == 'workflow_dispatch'
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
+    # Advanced Installer builds the MSI of either architecture
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v8
         with:
-          name: rclip-x86_64-pc-windows-msvc
+          name: rclip-${{ matrix.target }}
           path: dist/
-      - run: Expand-Archive dist/rclip-x86_64-pc-windows-msvc.zip -DestinationPath dist
+      - run: Expand-Archive dist/rclip-${{ matrix.target }}.zip -DestinationPath dist
       - name: Install Advinst
         uses: caphyon/advinst-github-action@7edde34c6ff935e53e3de72a5699efcfceb5f6c6 # v2.0.3
         with:
           advinst-version: '23.5'
           advinst-enable-automation: 'true'
-      - run: '& ./release-utils/windows/build-msi.ps1 "${{ needs.parse_tag.outputs.version }}"'
+      - run: '& ./release-utils/windows/build-msi.ps1 "${{ needs.parse_tag.outputs.version }}" ${{ matrix.arch }}'
       - if: github.event_name == 'push' || inputs.sign_windows
         uses: ./.github/actions/sign-windows
         with:
-          file: build-msi/rclip-SetupFiles/rclip.msi
+          file: build-msi/rclip-${{ matrix.arch }}.msi
           username: ${{ secrets.WINDOWS_SIGNING_USERNAME }}
           password: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
           credential-id: ${{ secrets.WINDOWS_SIGNING_CREDENTIAL_ID }}
           totp-secret: ${{ secrets.WINDOWS_SIGNING_TOTP_SECRET }}
       - uses: actions/upload-artifact@v7
         with:
-          name: windows
-          path: build-msi/rclip-SetupFiles/rclip.msi
+          name: windows-${{ matrix.arch }}
+          path: build-msi/rclip-${{ matrix.arch }}.msi
           if-no-files-found: error
 
   windows-test:
     needs: [parse_tag, windows-build]
-    runs-on: windows-2022
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2022
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
         with:
           submodules: true
       - uses: actions/download-artifact@v8
         with:
-          name: windows
+          name: windows-${{ matrix.arch }}
       - name: Install MSI
         run: |
-          $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/i rclip.msi /quiet /norestart'
+          $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/i rclip-${{ matrix.arch }}.msi /quiet /norestart'
           if ($process.ExitCode -notin 0, 3010) { throw "msiexec failed with exit code $($process.ExitCode)" }
       - uses: ./.github/actions/test-system-rclip
         env:
@@ -387,7 +408,7 @@ jobs:
   create_release:
     needs: [parse_tag, highlights, libraw-source, wheel-test, snap-test, windows-test]
     # A job is skipped when a job it needs fails, so every package's test must have succeeded. Only the
-    # MSI is skipped on purpose, for pre-releases.
+    # MSIs are skipped on purpose, for pre-releases.
     if: >-
       github.event_name == 'push' && !cancelled() &&
       needs.libraw-source.result == 'success' && needs.wheel-test.result == 'success' && needs.snap-test.result == 'success' &&
@@ -402,7 +423,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           # the packages, not the bare binaries they were made from
-          pattern: '{rclip-*,snap-*,windows,libraw-source}'
+          pattern: '{rclip-*,snap-*,windows-*,libraw-source}'
           path: artifacts/
           merge-multiple: true
       - name: Rename the snaps for the GitHub releases page
