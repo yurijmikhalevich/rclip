@@ -534,7 +534,7 @@ mod tests {
     }
 
     fn index(&self) {
-      self.index_with(&PathFilter::new(None, false, false), &self.root(), None);
+      self.index_with(&PathFilter::new(&[], false).unwrap(), &self.root(), None);
     }
 
     fn index_with(&self, filter: &PathFilter, directory: &str, max_pixels: Option<u64>) {
@@ -684,7 +684,7 @@ mod tests {
     let library = Library::new();
     library.write("small.png", &png(10, 10));
     library.write("large.png", &png(50, 10));
-    let filter = PathFilter::new(None, false, false);
+    let filter = PathFilter::new(&[], false).unwrap();
     library.index_with(&filter, &library.root(), Some(100));
     assert_eq!(library.images(), ["small.png"]);
     library.index_with(&filter, &library.root(), None);
@@ -708,7 +708,7 @@ mod tests {
   fn reuses_vectors_without_decoding_the_images_again() {
     let library = Library::new();
     library.write("large.png", &png(50, 10));
-    let filter = PathFilter::new(None, false, false);
+    let filter = PathFilter::new(&[], false).unwrap();
     library.index_with(&filter, &library.root(), None);
     std::fs::copy(library.path("large.png"), library.path("copy.png")).unwrap();
     // decoding the copy would fail, as it is over the pixel limit
@@ -789,9 +789,12 @@ mod tests {
 
   #[test]
   fn exclusions_hide_images_without_removing_them_from_the_index() {
-    for (excluded, include_hidden, exclude_dirs) in
-      [(".worktrees", false, None), (".git", true, None), ("private", true, Some(vec!["private".to_string()]))]
-    {
+    let hidden_too = [".photo.png", "nested/photo.png"];
+    for (excluded, excludes, visible) in [
+      (".worktrees", vec![], vec!["nested/photo.png"]),
+      ("node_modules", vec!["!.*"], hidden_too.to_vec()),
+      ("private", vec!["!.*", "private/"], hidden_too.to_vec()),
+    ] {
       let library = Library::new();
       // the excluded name above the indexed directory must not affect the images in it
       let root = library.path(&format!("{excluded}/checkout"));
@@ -801,9 +804,9 @@ mod tests {
       for (shade, name) in (0..).zip(&all) {
         library.write(&format!("{excluded}/checkout/{name}"), &png(2, shade));
       }
-      let visible = if include_hidden { vec![".photo.png", "nested/photo.png"] } else { vec!["nested/photo.png"] };
-      let everything = PathFilter::new(Some(vec!["unused".into()]), true, false);
-      let restricted = PathFilter::new(exclude_dirs, include_hidden, false);
+      let everything = PathFilter::new(&["!.*".into(), "!node_modules/".into()], false).unwrap();
+      let restricted =
+        PathFilter::new(&excludes.iter().map(|pattern| pattern.to_string()).collect::<Vec<_>>(), false).unwrap();
 
       library.index_with(&everything, &root, None);
       assert_eq!(library.browse(&everything, &root), all);
@@ -931,7 +934,7 @@ mod tests {
       return;
     }
     let options = IndexOptions { batch_size: 1, raw_support: false, max_pixels: None, workers: 1 };
-    let filter = PathFilter::new(None, false, false);
+    let filter = PathFilter::new(&[], false).unwrap();
     let result = ensure_index(&db, || anyhow::bail!("no model"), &filter, directory.path().to_str().unwrap(), &options);
     std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
     result.unwrap();
