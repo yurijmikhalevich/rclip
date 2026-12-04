@@ -61,7 +61,7 @@ The snap can only search non-hidden folders in your home directory and, after
 
   ```bash
   [ ! -e ~/.local/share/rclip ] && mkdir -p ~/.local/share &&
-    cp -r ~/snap/rclip/common/rclip ~/.local/share/rclip.partial &&
+    cp -rT ~/snap/rclip/common/rclip ~/.local/share/rclip.partial &&
     mv ~/.local/share/rclip.partial ~/.local/share/rclip && sudo snap remove rclip
   ```
 </details>
