@@ -16,9 +16,9 @@ jobs:
       - uses: actions/checkout@v6
         with:
           submodules: true
-      # restores or builds rclip's ONNX Runtime as releases do, and points ORT_LIB_LOCATION at it
       - name: Free disk space for two ONNX Runtime builds
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+      # restores or builds rclip's ONNX Runtime as releases do, and points ORT_LIB_LOCATION at it
       - uses: ./.github/actions/rust-build-setup
       - name: Build rclip as releases do
         run: |
@@ -33,9 +33,9 @@ jobs:
         if: steps.webgpu.outputs.cache-hit != 'true'
         run: |
           sed 's|-Donnxruntime_CLIENT_PACKAGE_BUILD=ON|& -Donnxruntime_USE_WEBGPU=ON -DDAWN_USE_X11=OFF -DDAWN_USE_WAYLAND=OFF -DDAWN_ENABLE_OPENGLES=OFF -DDAWN_ENABLE_DESKTOP_GL=OFF|' \
-            scripts/build_onnxruntime.sh > build_onnxruntime_webgpu.sh
-          grep -q USE_WEBGPU build_onnxruntime_webgpu.sh
-          bash build_onnxruntime_webgpu.sh "$RUNNER_TEMP/onnxruntime-webgpu"
+            scripts/build_onnxruntime.sh > scripts/build_onnxruntime_webgpu.sh
+          grep -q USE_WEBGPU scripts/build_onnxruntime_webgpu.sh
+          bash scripts/build_onnxruntime_webgpu.sh "$RUNNER_TEMP/onnxruntime-webgpu"
       - name: Build rclip with WebGPU
         run: |
           ORT_LIB_LOCATION="$RUNNER_TEMP/onnxruntime-webgpu" CARGO_TARGET_DIR=target-webgpu \
