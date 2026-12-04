@@ -114,8 +114,9 @@ jobs:
             runner: macos-15
           - target: x86_64-pc-windows-msvc
             runner: windows-2022
+          # Packaging doesn't run the binary, so the ARM one is packaged and signed on x64, like the MSIs.
           - target: aarch64-pc-windows-msvc
-            runner: windows-11-arm
+            runner: windows-2022
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
