@@ -12,7 +12,7 @@ set -euo pipefail
 output=$(realpath -m "$1")
 work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
-if [[ $OSTYPE == msys ]]; then
+if [[ ${OS:-} == Windows_NT ]]; then
   python=python
   # Visual Studio needs no developer shell; without it, CMake may pick another compiler on PATH, such as MinGW's.
   # The architecture is the one rclip builds for, and the static runtime is what ONNX Runtime's build.py sets with
