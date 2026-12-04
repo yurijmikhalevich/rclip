@@ -75,7 +75,7 @@ jobs:
         include:
           # A binary needs at least the glibc and libstdc++ it was linked against. manylinux_2_28 has RHEL 8's,
           # and its GCC links the parts of its newer libstdc++ that RHEL 8's lacks into the binary. The images are pinned,
-          # since their toolchain goes into the released binaries.
+          # since their toolchain goes into the released binaries: these were the latest on 2026-12-04, with GCC 14.2.1.
           - target: x86_64-unknown-linux-gnu
             runner: ubuntu-22.04
             container: quay.io/pypa/manylinux_2_28_x86_64@sha256:20b14c7172d4a8bb3f24aeb822d14a3b1f8c1868382a4be73f4db74c3df6b2c3
