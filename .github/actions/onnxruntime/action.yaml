@@ -11,7 +11,8 @@ runs:
     - uses: actions/cache@v6
       id: cache
       with:
-        path: ${{ runner.temp }}/onnxruntime
+        # in a container, runner.temp is the host's path
+        path: ~/onnxruntime
         key: onnxruntime-${{ steps.image.outputs.name }}-${{ runner.arch }}-${{ hashFiles('scripts/build_onnxruntime.sh', 'scripts/fetch_onnxruntime_source.py') }}
     - name: Build ONNX Runtime
       if: steps.cache.outputs.cache-hit != 'true'
@@ -21,6 +22,6 @@ runs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build
         fi
-        scripts/build_onnxruntime.sh "$RUNNER_TEMP/onnxruntime"
+        scripts/build_onnxruntime.sh ~/onnxruntime
     - shell: bash
-      run: echo "ORT_LIB_LOCATION=$RUNNER_TEMP/onnxruntime" >> "$GITHUB_ENV"
+      run: echo "ORT_LIB_LOCATION=$HOME/onnxruntime" >> "$GITHUB_ENV"
