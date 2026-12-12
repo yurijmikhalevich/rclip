@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: true
-      - uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2 # v2.90.2
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-about@0.9.3
       - name: Check the dependency policy and generate the third-party notices
