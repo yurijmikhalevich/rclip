@@ -16,7 +16,19 @@ mod macos;
 #[cfg(target_os = "macos")]
 use macos::list_dir;
 
-pub const DEFAULT_EXCLUDE_DIRS: &[&str] = &["@eaDir", "node_modules", ".git", "System Volume Information"];
+/// Recycle bins and NAS snapshots hold copies of photos, which would show up as duplicate results.
+pub const DEFAULT_EXCLUDE_DIRS: &[&str] = &[
+  "@eaDir",
+  "node_modules",
+  ".git",
+  "System Volume Information",
+  "$RECYCLE.BIN",
+  "$Recycle.Bin",
+  "#recycle",
+  "#snapshot",
+  "@Recycle",
+  "@Recently-Snapshot",
+];
 
 #[derive(Clone, Debug)]
 pub struct PathFilter {
@@ -424,6 +436,12 @@ mod tests {
       "x/@eaDir/e.jpg",
       "x/f.png",
       "System Volume Information/g.jpg",
+      "$RECYCLE.BIN/h.jpg",
+      "$Recycle.Bin/S-1-5-21/h.jpg",
+      "#recycle/i.jpg",
+      "#snapshot/GMT+00_2026-12-04/j.jpg",
+      "x/@Recycle/k.jpg",
+      "@Recently-Snapshot/l.jpg",
       "x/not-image.txt",
     ] {
       touch(root.path(), path);
