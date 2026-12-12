@@ -118,15 +118,15 @@ impl Db {
          please, update rclip: https://github.com/yurijmikhalevich/rclip/blob/main/README.md#installation"
       );
     }
+    if version < 6 && reset == VectorCacheReset::Forbid && self.has_cached_vectors()? {
+      bail!(
+        "the existing vector cache is incompatible with this rclip version; \
+         rerun without \"--no-indexing\" to rebuild it."
+      );
+    }
     let images: i64 =
       self.connection.query_row("SELECT COUNT(*) FROM images WHERE deleted IS NULL", [], |row| row.get(0))?;
     if version < 6 && images > 0 {
-      if reset == VectorCacheReset::Forbid {
-        bail!(
-          "the existing vector cache is incompatible with this rclip version; \
-           rerun without \"--no-indexing\" to rebuild it."
-        );
-      }
       if !confirm(images) {
         bail!(
           "the index wasn't rebuilt, so this rclip version can't search it; \
@@ -209,6 +209,10 @@ impl Db {
     }
     self.connection.execute_batch("VACUUM")?;
     Ok(())
+  }
+
+  fn has_cached_vectors(&self) -> Result<bool> {
+    Ok(self.connection.query_row("SELECT 1 FROM images LIMIT 1", [], |_| Ok(())).optional()?.is_some())
   }
 
   fn write(&self, sql: &str, params: impl rusqlite::Params) -> Result<()> {
@@ -704,6 +708,20 @@ mod tests {
       assert_eq!(db.image_state("/a.jpg").unwrap(), None, "{version}");
       assert_eq!(stored_version(&db), VERSION);
     }
+  }
+
+  #[test]
+  fn keeps_an_older_index_of_only_deleted_images_without_indexing() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("db.sqlite3");
+    drop(Db::open(&path, VectorCacheReset::Allow).unwrap());
+    let db = open_without_rebuilding(&path);
+    insert(&db, "/a.jpg", 1.0);
+    db.mark_deleted("/a.jpg").unwrap();
+    db.write("UPDATE db_version SET version=5", []).unwrap();
+    db.commit().unwrap();
+    assert!(db.ensure_version(VectorCacheReset::Forbid, |_| true).is_err());
+    assert_eq!(stored_version(&db), 5);
   }
 
   #[test]
