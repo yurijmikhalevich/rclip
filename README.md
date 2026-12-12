@@ -233,7 +233,7 @@ The output modes `--interactive`/`--force-interactive`, `--preview`/`--force-pre
 
 ### Which formats does **rclip** support?
 
-**rclip** always indexes the following image formats: `jpg`, `jpeg`, `png`, `webp`, `tiff`, `tif`, `bmp`, `gif`, `jp2`, `pnm`, `pbm`, `pgm`, and `ppm`.
+**rclip** always indexes the following image formats: `jpg`, `jpeg`, `png`, `webp`, `tiff`, `tif`, `bmp`, `gif`, `jp2`, `jxl`, `pnm`, `pbm`, `pgm`, and `ppm`.
 
 HEIC is supported on macOS (Image I/O) and Windows (WIC) when an HEIF/HEVC codec is installed; rclip doesn't bundle one. HEIC isn't available on Linux yet.
 

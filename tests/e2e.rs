@@ -207,6 +207,17 @@ fn search_heic() {
 }
 
 #[test]
+fn search_jxl() {
+  let (success, output) = Run::new().output(&fixtures().join("images jxl"), &["bee"]);
+  assert!(success, "{output}");
+  let results = results(&output);
+  let names: Vec<_> = results.iter().map(|(path, _)| path.trim_start_matches("<test_images_dir>")).collect();
+  assert_eq!(names, ["bee.jxl", "bee.jpg"], "{output}");
+  // the JPEG XL file was encoded from the JPEG's pixels, so the two should look alike to the model
+  assert!((results[0].1 - 0.270).abs() <= 0.003 && (results[1].1 - 0.259).abs() <= 0.002, "{output}");
+}
+
+#[test]
 fn search_animated_gif() {
   let output = snapshot_test(&images(), &["bee animated", "--top", "15"], "test_search_animated_gif");
   assert!(output.contains("bee_animated.gif"));
