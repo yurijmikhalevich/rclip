@@ -10,7 +10,7 @@ sources it is built from:
   and SQLite), and of LibRaw and ONNX Runtime.
 - The compliance workflow runs the script whenever the dependencies, the LibRaw submodule, or the
   policy change. It also runs ScanCode on the dependency sources and, every Monday, on the latest
-  released archives, MSI, and snaps. The ScanCode output is for human inspection; CI doesn't
+  released archives, MSIs, and snaps. The ScanCode output is for human inspection; CI doesn't
   interpret it.
 
 The release workflow builds one binary per platform and packages that same binary as an archive (a

@@ -16,6 +16,7 @@ PLATFORM_TAGS = {
   "aarch64-unknown-linux-gnu": "manylinux_2_28_aarch64",
   "aarch64-apple-darwin": "macosx_11_0_arm64",
   "x86_64-pc-windows-msvc": "win_amd64",
+  "aarch64-pc-windows-msvc": "win_arm64",
 }
 CLASSIFIERS = [
   "Environment :: Console",
