@@ -101,7 +101,7 @@ fn flatten(rgba: &image::RgbaImage, background: u8) -> RgbImage {
 }
 
 /// Scales 16-bit samples down and drops any alpha channel.
-fn to_rgb(image: DynamicImage) -> RgbImage {
+pub(super) fn to_rgb(image: DynamicImage) -> RgbImage {
   let rgb = image.into_rgb8();
   RgbImage { width: rgb.width(), height: rgb.height(), pixels: rgb.into_raw() }
 }

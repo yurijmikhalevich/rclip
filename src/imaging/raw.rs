@@ -1,27 +1,45 @@
 use std::ffi::{CStr, c_char, c_int, c_uint, c_ushort, c_void};
 
+use super::decode::to_rgb;
 use super::preprocess::IMAGE_SIZE;
-use super::{ImageError, RgbImage, check_pixel_limit};
+use super::{ImageError, RgbImage, check_pixel_limit, jpeg, jxl};
 
 // LibRaw decodes deflate-compressed DNGs with zlib; referencing the crate makes sure it is linked.
 use libz_sys as _;
 
-/// Only the embedded preview needs turning upright by its EXIF orientation; LibRaw's processing outputs upright pixels.
+/// Only a JPEG preview needs turning upright by its EXIF orientation; the JPEG XL decoder and LibRaw's processing
+/// output upright pixels.
 pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Result<RgbImage, ImageError> {
   let raw = LibRaw::open(data)?;
-  // The embedded JPEG preview is usually large enough for the model input and far cheaper to decode than
+  // The embedded preview is usually large enough for the model input and far cheaper to decode than
   // demosaicing the sensor, so prefer it and process the sensor only when the preview is too small or broken.
-  if let Some(jpeg) = raw.jpeg_thumbnail()
-    // A reduction must not take the preview below the size that makes it usable.
-    && let Ok(preview) = super::jpeg::decode(&jpeg, max_pixels, min_side.map(|side| side.max(IMAGE_SIZE)))
+  if let Some(preview) = raw.preview()
+    && let Ok(preview) = decode_preview(preview, max_pixels, min_side)
     && preview.width.min(preview.height) >= IMAGE_SIZE
   {
-    return Ok(preview.oriented(super::orientation(&jpeg)));
+    return Ok(preview);
   }
   // Processing unpacks the whole sensor, so the pixel limit applies to the sensor size.
   let (width, height) = raw.raw_size();
   check_pixel_limit(width, height, max_pixels)?;
   raw.process_half_size()
+}
+
+fn decode_preview(preview: Preview, max_pixels: Option<u64>, min_side: Option<u32>) -> Result<RgbImage, ImageError> {
+  match preview {
+    Preview::Jpeg(data) => {
+      // A reduction must not take the preview below the size that makes it usable.
+      let image = jpeg::decode(&data, max_pixels, min_side.map(|side| side.max(IMAGE_SIZE)))?;
+      Ok(image.oriented(super::orientation(&data)))
+    }
+    Preview::Jxl(data) => Ok(to_rgb(jxl::decode(&data, max_pixels)?)),
+  }
+}
+
+/// An embedded preview's encoded bytes.
+enum Preview {
+  Jpeg(Vec<u8>),
+  Jxl(Vec<u8>),
 }
 
 /// LibRaw's `libraw_data_t`, used only through pointers.
@@ -43,6 +61,8 @@ struct ProcessedImage {
 }
 
 const LIBRAW_IMAGE_JPEG: c_int = 1;
+const LIBRAW_IMAGE_BITMAP: c_int = 2;
+const LIBRAW_IMAGE_JPEGXL: c_int = 3;
 
 unsafe extern "C" {
   fn libraw_init(flags: c_uint) -> *mut LibRawData;
@@ -59,6 +79,8 @@ unsafe extern "C" {
   fn libraw_strerror(error: c_int) -> *const c_char;
   /// Defined in `raw_params.cpp`.
   fn rclip_libraw_use_half_size(data: *mut LibRawData);
+  /// Defined in `raw_params.cpp`.
+  fn rclip_libraw_allow_jpegxl_previews(data: *mut LibRawData);
 }
 
 struct LibRaw(*mut LibRawData);
@@ -71,6 +93,8 @@ impl LibRaw {
       return Err(ImageError::decode("LibRaw could not be initialized"));
     }
     let raw = LibRaw(handle);
+    // SAFETY: the handle is valid; the option has to be set before opening, which is when LibRaw picks the preview.
+    unsafe { rclip_libraw_allow_jpegxl_previews(raw.0) };
     // SAFETY: LibRaw reads from `data` only while the handle is used, which `decode` keeps within
     // the lifetime of `data`.
     if unsafe { libraw_open_buffer(raw.0, data.as_ptr().cast(), data.len()) } != 0 {
@@ -79,13 +103,16 @@ impl LibRaw {
     Ok(raw)
   }
 
-  fn jpeg_thumbnail(&self) -> Option<Vec<u8>> {
+  fn preview(&self) -> Option<Preview> {
     // SAFETY: the handle is valid and opened.
     if unsafe { libraw_unpack_thumb(self.0) } != 0 {
       return None;
     }
-    let (kind, image) = self.take_image(libraw_dcraw_make_mem_thumb).ok()?;
-    (kind == LIBRAW_IMAGE_JPEG).then_some(image.pixels)
+    match self.take_image(libraw_dcraw_make_mem_thumb).ok()? {
+      (LIBRAW_IMAGE_JPEG, image) => Some(Preview::Jpeg(image.pixels)),
+      (LIBRAW_IMAGE_JPEGXL, image) => Some(Preview::Jxl(image.pixels)),
+      _ => None,
+    }
   }
 
   fn raw_size(&self) -> (u32, u32) {
@@ -107,7 +134,7 @@ impl LibRaw {
     Ok(image)
   }
 
-  /// Copies out and frees an image LibRaw made. A JPEG thumbnail's encoded bytes are returned in `pixels`.
+  /// Copies out and frees an image LibRaw made. An encoded thumbnail's bytes are returned in `pixels`.
   fn take_image(
     &self,
     make: unsafe extern "C" fn(*mut LibRawData, *mut c_int) -> *mut ProcessedImage,
@@ -124,7 +151,7 @@ impl LibRaw {
       // than a reference to it, which would only cover that byte.
       let data = (&raw const (*image).data).cast::<u8>();
       let bytes = std::slice::from_raw_parts(data, (*image).data_size as usize).to_vec();
-      let result = if (*image).kind != LIBRAW_IMAGE_JPEG && ((*image).colors != 3 || (*image).bits != 8) {
+      let result = if (*image).kind == LIBRAW_IMAGE_BITMAP && ((*image).colors != 3 || (*image).bits != 8) {
         Err(ImageError::decode("LibRaw produced an unexpected pixel format"))
       } else {
         let (width, height) = (u32::from((*image).width), u32::from((*image).height));
@@ -162,6 +189,13 @@ mod tests {
     let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/e2e/images raw/boats on a lake.ARW")).unwrap();
     let image = decode(&data, None, Some(64)).unwrap();
     assert_eq!((image.width, image.height), (404, 270));
+  }
+
+  #[test]
+  fn uses_jpeg_xl_previews() {
+    // A 384x256 JPEG XL preview of a photo, next to a 32x32 sensor image.
+    let image = decode(include_bytes!("testdata/jxl_preview.dng"), None, None).unwrap();
+    assert_eq!((image.width, image.height), (384, 256));
   }
 
   #[test]
