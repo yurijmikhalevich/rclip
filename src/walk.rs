@@ -308,11 +308,13 @@ fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir
       }
     };
     let is_symlink = matches!(kind, Kind::Symlink);
-    let (is_dir, stamp) = if is_symlink {
+    let (is_dir, is_file, stamp) = if is_symlink {
       match fs::metadata(&path) {
-        Ok(metadata) => {
-          (metadata.is_dir(), metadata.is_file().then(|| (modified_at(&metadata), metadata.len() as i64)))
-        }
+        Ok(metadata) => (
+          metadata.is_dir(),
+          metadata.is_file(),
+          metadata.is_file().then(|| (modified_at(&metadata), metadata.len() as i64)),
+        ),
         // a dangling symlink
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
         Err(error) => {
@@ -321,7 +323,7 @@ fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir
         }
       }
     } else {
-      (matches!(kind, Kind::Dir), entry.stamp)
+      (matches!(kind, Kind::Dir), matches!(kind, Kind::File), entry.stamp)
     };
     if is_dir {
       if filter.skips(relative, true) {
@@ -344,7 +346,10 @@ fn scan_dir(root: &str, filter: &PathFilter, dir: String, real_dir: &Arc<RealDir
         continue;
       }
       subdirs.push((path, Arc::new(RealDir { path: real_path, parent: Some(Arc::clone(real_dir)) })));
-    } else if !skipped_as_file && let Some((stem, kind)) = image_kind(name) {
+    } else if is_file
+      && !skipped_as_file
+      && let Some((stem, kind)) = image_kind(name)
+    {
       match kind {
         ImageKind::Processed => {
           processed.insert(stem.to_lowercase());
@@ -678,6 +683,16 @@ mod tests {
     let filter = PathFilter::new(&[]).unwrap();
     assert_eq!(walked(root.path(), &filter), ["a.jpg"]);
     assert!(unreadable(root.path(), &filter).is_empty());
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn skips_raw_files_only_next_to_a_regular_image_file() {
+    let root = tempfile::tempdir().unwrap();
+    touch(root.path(), "a.cr2");
+    let fifo = std::ffi::CString::new(root.path().join("a.jpg").to_str().unwrap()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o644) }, 0);
+    assert_eq!(walked(root.path(), &PathFilter::new(&[]).unwrap()), ["a.cr2"]);
   }
 
   #[cfg(unix)]
