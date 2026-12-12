@@ -106,6 +106,8 @@ jobs:
         uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-auditable@0.7.7
+          # only the binaries whose checksums the action's manifests pin, never another installer
+          fallback: none
       - uses: ./.github/actions/rust-build-setup
       # cargo-auditable records the crates compiled into the binary, which the SBOM is generated from
       - run: cargo auditable build --release --locked
@@ -144,6 +146,8 @@ jobs:
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-about@0.9.3
+          # only the binaries whose checksums the action's manifests pin, never another installer
+          fallback: none
       - uses: actions/download-artifact@v8
         with:
           name: binary-${{ matrix.target }}

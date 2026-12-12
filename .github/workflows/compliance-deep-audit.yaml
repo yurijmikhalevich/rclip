@@ -40,6 +40,8 @@ jobs:
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-about@0.9.3
+          # only the binaries whose checksums the action's manifests pin, never another installer
+          fallback: none
       - name: Check the dependency policy and generate the third-party notices
         run: scripts/third_party_notices.sh > THIRD_PARTY_NOTICES.txt
       - uses: actions/upload-artifact@v7
