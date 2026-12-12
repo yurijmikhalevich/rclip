@@ -17,8 +17,7 @@ pub use decode::decode;
 /// Formats that are always indexed.
 pub const IMAGE_EXT: &[&str] =
   &["jpg", "jpeg", "png", "webp", "heic", "tiff", "tif", "bmp", "gif", "jp2", "pnm", "pbm", "pgm", "ppm"];
-/// RAW formats are indexed only with `--experimental-raw-support` and only when there is no
-/// processed image with the same name alongside them.
+/// RAW formats are indexed only when there is no processed image with the same name alongside them.
 pub const IMAGE_RAW_EXT: &[&str] =
   &["3fr", "arw", "cr2", "cr3", "dng", "erf", "iiq", "mos", "mrw", "nef", "nrw", "orf", "pef", "raf", "rw2", "srw"];
 

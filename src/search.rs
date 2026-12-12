@@ -298,7 +298,7 @@ mod tests {
     ] {
       insert(&db, path, 1.0, &scoring(score));
     }
-    let (model, filter) = (model(), PathFilter::new(&["private/".into()], false).unwrap());
+    let (model, filter) = (model(), PathFilter::new(&["private/".into()]).unwrap());
     let search = Search { db: &db, model: &model, filter: &filter, directory: &native("/p") };
     let query_images = HashSet::from([native("/p/query.jpg")]);
     // stored vectors are quantized, so scores are rounded to compare them
@@ -317,7 +317,7 @@ mod tests {
     for index in 0..4096 {
       insert(&db, &format!("/p/{index}.jpg"), 1.0, &scoring(1.0));
     }
-    let (model, filter) = (model(), PathFilter::new(&[], false).unwrap());
+    let (model, filter) = (model(), PathFilter::new(&[]).unwrap());
     let search = Search { db: &db, model: &model, filter: &filter, directory: &native("/p") };
     let cancel = AtomicBool::new(true);
     // the search is cancelled before it needs the model, which is missing here
@@ -333,7 +333,7 @@ mod tests {
     for (path, modified_at) in [("/p/a.jpg", 5.0), ("/p/.hidden.jpg", 4.0), ("/p/b.jpg", 3.0), ("/p/c.jpg", 2.0)] {
       insert(&db, path, modified_at, &[0; 4]);
     }
-    let (model, filter) = (model(), PathFilter::new(&[], false).unwrap());
+    let (model, filter) = (model(), PathFilter::new(&[]).unwrap());
     let search = Search { db: &db, model: &model, filter: &filter, directory: &native("/p") };
     let (page, cursor) = search.list_images(2, None, None).unwrap();
     assert_eq!(page, [native("/p/a.jpg"), native("/p/b.jpg")]);
