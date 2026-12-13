@@ -111,6 +111,10 @@ jobs:
       - uses: ./.github/actions/rust-build-setup
       # cargo-auditable records the crates compiled into the binary, which the SBOM is generated from
       - run: cargo auditable build --release --locked ${{ env.FEATURES }}
+      # the shader compiler that --gpu loads from next to rclip.exe
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: cp "$ORT_LIB_LOCATION/dxcompiler.dll" target/release/
       # the binaries link the C and C++ runtime statically, so they run without the Visual C++ Redistributable
       - if: runner.os == 'Windows'
         shell: bash

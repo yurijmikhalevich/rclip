@@ -42,13 +42,6 @@ fn link_dawn_utils() {
   if msvc {
     // the GUIDs Dawn's Direct3D 12 backend names its objects with
     println!("cargo:rustc-link-lib=dxguid");
-    // Dawn loads DXC from next to rclip.exe, so the builds Cargo runs, such as the tests', need it there too. OUT_DIR
-    // is target/<profile>/build/<package>-<hash>/out.
-    let dll = Path::new(&onnxruntime).join("dxcompiler.dll");
-    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
-    let profile = out.ancestors().nth(3).expect("OUT_DIR is inside the target directory");
-    std::fs::copy(&dll, profile.join("dxcompiler.dll"))
-      .unwrap_or_else(|error| panic!("cannot copy {}: {error}", dll.display()));
   }
 }
 

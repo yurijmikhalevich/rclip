@@ -58,6 +58,8 @@ jobs:
             sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
           fi
           if [ "$RUNNER_OS" = Windows ]; then
+            # Dawn loads DXC from next to rclip.exe
+            cp "$ORT_LIB_LOCATION/dxcompiler.dll" target/release/
             ls -l target/release/*.dll || true
             llvm-readobj --coff-imports target/release/dxcompiler.dll | grep 'Name:' | sort -u || true
             python -c "import ctypes; ctypes.WinDLL(r'target\release\dxcompiler.dll'); print('dxcompiler.dll loads')" || true
