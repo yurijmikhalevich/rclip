@@ -68,6 +68,9 @@ fn run(options: &Options) -> Result<ExitCode> {
     };
     index::ensure_index(&db, encoder, &filter, &directory, &index_options)?;
   }
+  if args.index_only {
+    return Ok(ExitCode::SUCCESS);
+  }
 
   if args.interactive {
     tui::run(db, model, filter, directory, options.top_k)?;

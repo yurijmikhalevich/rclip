@@ -440,6 +440,17 @@ fn no_indexing_searches_the_existing_index_only() {
 }
 
 #[test]
+fn index_only_indexes_without_searching() {
+  let run = Run::new();
+  let (success, output) = run.output(&images(), &["--index-only"]);
+  assert!(success, "{output}");
+  assert_eq!(output, "");
+  let (success, output) = run.output(&images(), &["kitty", "--no-indexing"]);
+  assert!(success, "{output}");
+  assert!(!results(&output).is_empty(), "{output}");
+}
+
+#[test]
 fn interactive_rejects_unsupported_terminal_in_non_tty() {
   let run = Run::new();
   let output = run.rclip(&fixtures().join("empty_directory"), &["--interactive"]);
@@ -450,7 +461,9 @@ fn interactive_rejects_unsupported_terminal_in_non_tty() {
 #[test]
 fn rejects_conflicting_arguments() {
   let run = Run::new();
-  for args in [&["--force-interactive", "--force-preview"][..], &["--interactive", "cat"], &[]] {
+  for args in
+    [&["--force-interactive", "--force-preview"][..], &["--interactive", "cat"], &[], &["--index-only", "cat"]]
+  {
     let output = run.rclip(&images(), args);
     assert_eq!(output.status.code(), Some(2), "{args:?}");
   }
