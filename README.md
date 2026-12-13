@@ -87,9 +87,13 @@ brew install yurijmikhalevich/tap/rclip
 <details>
   <summary>Alternative options (PyPI and standalone binary)</summary>
 
+  **PyPI**
+
   ```bash
   pipx install rclip  # or: uv tool install rclip
   ```
+
+  **Standalone binary**
 
   ```bash
   curl -fsSL https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-aarch64-apple-darwin.tar.gz | tar xz
@@ -107,9 +111,13 @@ Download and run the installer for [x64](https://github.com/yurijmikhalevich/rcl
 <details>
   <summary>Alternative options (portable and PyPI)</summary>
 
-  For a portable copy, extract [rclip-x86_64-pc-windows-msvc.zip](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-x86_64-pc-windows-msvc.zip)
+  **Portable**
+
+  Extract [rclip-x86_64-pc-windows-msvc.zip](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-x86_64-pc-windows-msvc.zip)
   (x64) or [rclip-aarch64-pc-windows-msvc.zip](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-aarch64-pc-windows-msvc.zip)
   (ARM) and add the extracted folder to your `PATH`.
+
+  **PyPI**
 
   ```bash
   pipx install rclip  # or: uv tool install rclip
