@@ -13,15 +13,15 @@ Below are the release's pull requests: each one's title and the "How does this P
 - Don't say how rclip is built or packaged: name no languages, libraries, or runtimes it uses or no longer uses, such as Python or PyTorch, even when the pull requests do, and make no claims such as "a single binary", which can change. Say only what users get from the change, such as a smaller download.
 - Keep each bullet to one short sentence, ideally under 15 words, in the present tense. Leave out implementation details, and use a number only when it's what users care about most.
 - Say each detail once. When several changes share one, such as rebuilding existing indexes, mention it in only one bullet.
-- End each bullet with the pull requests it covers, like (#430) or (#430, #435).
+- Start each bullet with a lowercase letter, unless its first word is a name such as Windows, and end it with no period, just the pull requests it covers, like (#430) or (#430, #435).
 
 These are examples of the style, from earlier releases; don't reuse their content:
 
-- Browse and search your photos as a thumbnail grid in the terminal with `rclip --interactive`. (#310)
-- Photos in the detail view appear sooner. (#411, #412)
-- More RAW formats work with `--experimental-raw-support`, including Olympus and OM System ORF. (#413)
+- browse and search your photos as a thumbnail grid in the terminal with `rclip --interactive` (#310)
+- photos in the detail view appear sooner (#411, #412)
+- more RAW formats work with `--experimental-raw-support`, including Olympus and OM System ORF (#413)
 
-Write "Photos in the detail view appear sooner", not "JPEGs are decoded at a reduced scale, so the detail image loads first".
+Write "photos in the detail view appear sooner", not "JPEGs are decoded at a reduced scale, so the detail image loads first".
 Write "rclip installs faster, with a much smaller download", not "rclip is a single binary with no Python or PyTorch".
 
 Reply with only these two sections and nothing else, leaving out a section with no bullets:
