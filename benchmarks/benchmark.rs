@@ -196,7 +196,10 @@ impl TemporaryIndex {
     let workers = index::loading_workers();
     let options = IndexOptions { batch_size, max_pixels: Some(imaging::default_max_image_pixels(workers)), workers };
     let encoder = || -> Result<index::Encoder> {
-      let encoder = model.index_encoder()?;
+      let encoder = model.index_encoder(
+        #[cfg(feature = "webgpu")]
+        false,
+      )?;
       Ok(Box::new(move |batch| encoder.encode(batch)))
     };
     index::ensure_index(&db, encoder, &PathFilter::new(&[])?, &directory, &options)?;
