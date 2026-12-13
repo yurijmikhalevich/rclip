@@ -35,6 +35,8 @@
     <ROW Component="AI_INSTALLPERUSER" ComponentId="{E74D9041-DE09-4DDE-850B-148908E2E61D}" Directory_="APPDIR" Attributes="4" KeyPath="AI_INSTALLPERUSER" Options="1"/>
     <ROW Component="APPDIR" ComponentId="{499F5AFF-0A77-462C-B1B9-DDCEB81AA9E6}" Directory_="APPDIR" Attributes="0"/>
     <ROW Component="ProductInformation" ComponentId="{289241D3-B87A-4862-921E-C914D36545C1}" Directory_="APPDIR" Attributes="4" KeyPath="Version"/>
+    <ROW Component="PATH_MACHINE" ComponentId="{EA10A597-4097-4D75-A88B-FB75FE2EB073}" Directory_="APPDIR" Attributes="0" Condition="ALLUSERS = 1"/>
+    <ROW Component="PATH_USER" ComponentId="{57E76D33-C3D0-4CB3-A639-8A87F4F82345}" Directory_="APPDIR" Attributes="0" Condition="NOT ALLUSERS"/>
   </COMPONENT>
   <COMPONENT cid="caphyon.advinst.msicomp.MsiFeatsComponent">
     <ROW Feature="MainFeature" Title="MainFeature" Description="Description" Display="1" Level="1" Directory_="APPDIR" Attributes="0"/>
@@ -133,7 +135,13 @@
     <ROW Action="SET_SHORTCUTDIR" Type="307" Source="SHORTCUTDIR" Target="[ProgramMenuFolder][ProductName]"/>
     <ROW Action="SET_TARGETDIR_TO_APPDIR" Type="51" Source="TARGETDIR" Target="[APPDIR]"/>
   </COMPONENT>
+  <COMPONENT cid="caphyon.advinst.msicomp.MsiEnvComponent">
+    <ROW Environment="PATH_MACHINE" Name="=-*PATH" Value="[~];[APPDIR]" Component_="PATH_MACHINE"/>
+    <ROW Environment="PATH_USER" Name="=-PATH" Value="[~];[APPDIR]" Component_="PATH_USER"/>
+  </COMPONENT>
   <COMPONENT cid="caphyon.advinst.msicomp.MsiFeatCompsComponent">
+    <ROW Feature_="MainFeature" Component_="PATH_MACHINE"/>
+    <ROW Feature_="MainFeature" Component_="PATH_USER"/>
     <ROW Feature_="MainFeature" Component_="APPDIR"/>
     <ROW Feature_="MainFeature" Component_="ProductInformation"/>
     <ROW Feature_="MainFeature" Component_="AI_INSTALLPERUSER"/>
