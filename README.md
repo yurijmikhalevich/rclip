@@ -138,7 +138,7 @@ cd photos && rclip "search query"
 
 <img alt="rclip usage demo" src="https://raw.githubusercontent.com/yurijmikhalevich/rclip/main/resources/rclip-usage.gif" width="640px" />
 
-The first run in a directory indexes its images. How long it takes depends on the number of images and your hardware: 7 minutes for 50,000 images and 3 hours for 1.28 million on an M1 Max MacBook, or 15 hours for 84,725 photos on a NAS with an Intel Celeron J3455. Later runs only index added or changed images and drop deleted ones; if nothing changed, pass `--no-indexing` (`-n`) to skip the check. To index new images ahead of time, e.g. from a nightly cron job, run `cd photos && rclip --index-only`.
+The first run in a directory indexes its images. How long it takes depends on the number of images and your hardware: 7 minutes for 50,000 images and 3 hours for 1.28 million on an M1 Max MacBook, or 10 hours for 86,040 photos on a NAS with an Intel Celeron J3455. Later runs only index added or changed images and drop deleted ones; if nothing changed, pass `--no-indexing` (`-n`) to skip the check. To index new images ahead of time, e.g. from a nightly cron job, run `cd photos && rclip --index-only`.
 
 Video demo: https://www.youtube.com/watch?v=tAJHXOkHidw.
 
