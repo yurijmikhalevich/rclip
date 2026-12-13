@@ -65,7 +65,13 @@ impl Model {
 
   fn textual(&self) -> Result<&OnnxModel> {
     if self.textual.get().is_none() {
-      let _ = self.textual.set(OnnxModel::load(&self.files.textual())?);
+      // Text queries need the tokenizer too, so it loads meanwhile; the model takes much longer.
+      let model = std::thread::scope(|scope| {
+        let tokenizer = scope.spawn(|| self.tokenizer().map(drop));
+        let model = OnnxModel::load(&self.files.textual());
+        tokenizer.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)).and(model)
+      })?;
+      let _ = self.textual.set(model);
     }
     Ok(self.textual.get().expect("the textual model was just loaded"))
   }
@@ -101,13 +107,9 @@ impl Model {
   }
 
   pub fn text_features(&self, texts: &[&str]) -> Result<Vec<f32>> {
-    // The tokenizer loads while the textual model does, which takes much longer.
-    let (tokenizer, textual) = std::thread::scope(|scope| {
-      let textual = scope.spawn(|| self.textual());
-      (self.tokenizer(), textual.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
-    });
-    let tokens = tokenizer?.tokenize(texts);
-    let mut features = textual?.run(&[texts.len(), tokenizer::CONTEXT_LENGTH], tokens)?;
+    let textual = self.textual()?;
+    let tokens = self.tokenizer()?.tokenize(texts);
+    let mut features = textual.run(&[texts.len(), tokenizer::CONTEXT_LENGTH], tokens)?;
     normalize_rows(&mut features);
     Ok(features)
   }
