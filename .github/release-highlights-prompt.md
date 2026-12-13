@@ -17,7 +17,7 @@ Below are the release's pull requests: each one's title and the "How does this P
 
 These are examples of the style, from earlier releases; don't reuse their content:
 
-- browse and search your photos as a thumbnail grid in the terminal with `rclip --interactive` (#310)
+- `rclip --interactive` shows your photos as a thumbnail grid in the terminal, to browse and search (#310)
 - photos in the detail view appear sooner (#411, #412)
 - more RAW formats work with `--experimental-raw-support`, including Olympus and OM System ORF (#413)
 
