@@ -57,6 +57,11 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
           fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            ls -l target/release/*.dll || true
+            llvm-readobj --coff-imports target/release/dxcompiler.dll | grep 'Name:' | sort -u || true
+            python -c "import ctypes; ctypes.WinDLL(r'target\release\dxcompiler.dll'); print('dxcompiler.dll loads')" || true
+          fi
           cargo test --release --locked --test e2e ${{ env.FEATURES }} -- --ignored gpu_indexes_like_the_cpu
       - name: Decode HEIF images with the system's libheif
         if: runner.os == 'Linux'
