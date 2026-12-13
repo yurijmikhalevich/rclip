@@ -120,25 +120,25 @@ jobs:
           for name in cpu webgpu; do
             echo "== static constructors in rclip-$name"
             python -I .github/static-dawn/init_array.py "rclip-$name-symbols" > "constructors-$name.txt"
-            head -n 1 "constructors-$name.txt"
+            sed -n 1p "constructors-$name.txt"
           done
           echo "== static constructors only in rclip-webgpu, by name"
-          comm -13 <(tail -n +2 constructors-cpu.txt | sort) <(tail -n +2 constructors-webgpu.txt | sort) | head -n 300
+          comm -13 <(tail -n +2 constructors-cpu.txt | sort) <(tail -n +2 constructors-webgpu.txt | sort) | sed -n 1,300p
           cd images
           for name in cpu webgpu; do
             echo "== rclip-$name --version"
-            perf stat -r 300 -e task-clock,page-faults,instructions "../rclip-$name-symbols" --version 2>&1 > /dev/null | grep -E 'task-clock|page-faults|instructions|elapsed'
+            perf stat -r 300 -e task-clock,page-faults "../rclip-$name-symbols" --version 2>&1 > /dev/null | grep -E 'task-clock|page-faults|elapsed'
             echo "== rclip-$name -n cat"
-            perf stat -r 20 -e task-clock,page-faults,instructions "../rclip-$name-symbols" -n cat 2>&1 > /dev/null | grep -E 'task-clock|page-faults|instructions|elapsed'
+            perf stat -r 60 -e task-clock,page-faults "../rclip-$name-symbols" -n cat 2>&1 > /dev/null | grep -E 'task-clock|page-faults|elapsed'
           done
           for command in "--version" "-n cat"; do
             runs=$([ "$command" = --version ] && echo 300 || echo 20)
             for name in cpu webgpu; do
               perf record -q -F 20000 -o "$name.data" -- sh -c "for i in \$(seq $runs); do ../rclip-$name-symbols $command > /dev/null; done"
               echo "== rclip-$name $command, $runs runs: samples by library"
-              perf report -i "$name.data" --no-children -n --sort comm,dso --stdio 2> /dev/null | grep -v '^#' | grep -v '^$' | head -n 12
+              perf report -i "$name.data" --no-children -n --sort comm,dso --stdio 2> /dev/null | grep -v '^#' | grep -v '^$' | sed -n 1,12p
               echo "== rclip-$name $command, $runs runs: samples by function"
-              perf report -i "$name.data" --no-children -n --sort comm,sym --stdio 2> /dev/null | grep -v '^#' | grep -v '^$' | head -n 40
+              perf report -i "$name.data" --no-children -n --sort comm,sym --stdio 2> /dev/null | grep -v '^#' | grep -v '^$' | sed -n 1,40p
             done
           done
 
