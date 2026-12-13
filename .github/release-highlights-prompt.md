@@ -10,6 +10,7 @@ Below are the release's pull requests: each one's title and the "How does this P
 - Cover only what users notice: new features, speedups, fixes, and changes in behavior, installation, or supported platforms. Leave out changes to tests, CI, internal code, documentation, and the repository.
 - Give each bullet one change. Cover a change that spans several pull requests in one bullet, but never join unrelated changes.
 - Lead with what users get, in plain words they know: "older CPUs", not the instruction set they lack.
+- Don't say how rclip is packaged, such as "a single binary" or "self-contained", as that can change; say what users no longer need instead, such as Python.
 - Keep each bullet to one short sentence, ideally under 15 words, in the present tense. Leave out implementation details, and use a number only when it's what users care about most.
 - Say each detail once. When several changes share one, such as rebuilding existing indexes, mention it in only one bullet.
 - End each bullet with the pull requests it covers, like (#430) or (#430, #435).
