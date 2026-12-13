@@ -34,7 +34,7 @@ pub enum MaxImagePixels {
   max_term_width = 100
 )]
 pub struct Args {
-  /// a text query or a path/URL to an image file; cannot be used with --interactive
+  /// a text query or a path/URL to an image file; cannot be used with --interactive or --index-only
   pub query: Option<String>,
 
   #[arg(long, short = 'v', action = ArgAction::Version, help = concat!("prints \"rclip ", env!("CARGO_PKG_VERSION"), "\""))]
@@ -99,25 +99,28 @@ pub struct Args {
   #[arg(long, short = 'n', visible_aliases = ["skip-index", "skip-indexing"])]
   pub no_indexing: bool,
 
+  /// only updates the index, without searching, e.g. to index new images on a schedule so later searches start
+  /// right away
+  #[arg(
+    long,
+    conflicts_with_all = [
+      "query", "add", "subtract", "top", "display_mode", "force_interactive", "force_preview", "preview_height",
+      "no_indexing",
+    ]
+  )]
+  pub index_only: bool,
+
   /// the size of the image batch used when updating the search index; larger values may improve the indexing
   /// speed a bit on some hardware but will increase RAM usage; default: 8
   #[arg(long, short = 'b', value_parser = positive_int, default_value_t = 8, hide_default_value = true)]
   pub indexing_batch_size: usize,
 
-  /// dir to exclude from search, can be used multiple times; adding this argument overrides the default of
-  /// ("@eaDir", "node_modules", ".git", "System Volume Information")
-  #[arg(long)]
-  pub exclude_dir: Option<Vec<String>>,
-
-  /// index and search dot-prefixed hidden files and directories (e.g. .DS_Store, ._IMG_1234.JPG,
-  /// .Spotlight-V100); by default they are skipped since they are usually OS metadata rather than user files
-  #[arg(long)]
-  pub include_hidden: bool,
-
-  /// enables support for RAW images (3FR, ARW, CR2, CR3, DNG, ERF, IIQ, MOS, MRW, NEF, NRW, ORF, PEF, RAF, RW2,
-  /// and SRW)
-  #[arg(long)]
-  pub experimental_raw_support: bool,
+  /// a gitignore pattern of files and directories to skip, e.g. "*.png" or "Archive/" (matched from the current
+  /// directory, with "/" between folders, ignoring case); can be used multiple times; a pattern starting with "!"
+  /// indexes what rclip skips by default: hidden files and directories, @eaDir, node_modules, System Volume
+  /// Information, $RECYCLE.BIN, #recycle, #snapshot, @Recycle, and @Recently-Snapshot
+  #[arg(long, value_name = "PATTERN")]
+  pub exclude: Vec<String>,
 
   /// maximum size, in megapixels, an image may have to be indexed; larger images are skipped to avoid running out
   /// of memory on huge or maliciously crafted images; pass "none" to disable the limit; default: chosen
@@ -215,8 +218,8 @@ pub fn parse_from(args: impl IntoIterator<Item = OsString>) -> Options {
   args.interactive |= args.force_interactive;
   args.preview |= args.force_preview;
 
-  if args.query.is_none() && !args.interactive {
-    error("query is required unless --interactive is used");
+  if args.query.is_none() && !args.interactive && !args.index_only {
+    error("query is required unless --interactive or --index-only is used");
   }
   if args.interactive && args.query.is_some() {
     error("--interactive does not accept a query");
@@ -264,16 +267,16 @@ mod tests {
     assert_eq!(parsed.indexing_batch_size, 8);
     assert_eq!(parsed.preview_height, 400);
     assert_eq!(parsed.max_image_megapixels, MaxImagePixels::Auto);
-    assert_eq!(parsed.exclude_dir, None);
+    assert!(parsed.exclude.is_empty());
     assert!(!parsed.no_indexing);
   }
 
   #[test]
   fn parses_aliases() {
-    let parsed = args(&["cat", "--skip-index", "-t", "5", "--exclude-dir", "a", "--exclude-dir", "b"]);
+    let parsed = args(&["cat", "--skip-index", "-t", "5", "--exclude", "a/", "--exclude", "!.*"]);
     assert!(parsed.no_indexing);
     assert_eq!(parsed.top, Some(5));
-    assert_eq!(parsed.exclude_dir, Some(vec!["a".into(), "b".into()]));
+    assert_eq!(parsed.exclude, ["a/", "!.*"]);
     assert!(args(&["cat", "--skip-indexing"]).no_indexing);
     assert!(args(&["cat", "-n"]).no_indexing);
   }
@@ -307,6 +310,28 @@ mod tests {
     {
       let full = std::iter::once("rclip").chain(line).map(OsString::from);
       assert!(Args::try_parse_from(full).is_err());
+    }
+  }
+
+  #[test]
+  fn index_only_rejects_search_arguments() {
+    assert!(args(&["--index-only", "-b", "4", "--exclude", "a/", "--max-image-megapixels", "none"]).index_only);
+    let conflicting: [&[&str]; 11] = [
+      &["cat"],
+      &["-a", "cat"],
+      &["-s", "cat"],
+      &["-t", "5"],
+      &["-i"],
+      &["-f"],
+      &["--json"],
+      &["-H", "9"],
+      &["--force-interactive"],
+      &["--force-preview"],
+      &["-n"],
+    ];
+    for line in conflicting {
+      let full = ["rclip", "--index-only"].into_iter().chain(line.iter().copied()).map(OsString::from);
+      assert!(Args::try_parse_from(translate_sign_options(full)).is_err(), "{line:?}");
     }
   }
 

@@ -1,23 +1,41 @@
 name: Build ONNX Runtime
-description: Builds or restores the static ONNX Runtime libraries for Linux and makes the rclip build link them
+description: Builds or restores the static ONNX Runtime libraries for Linux and Windows and makes the rclip build link them
 
 runs:
   using: composite
   steps:
     - id: image
       shell: bash
-      run: echo "name=$ImageOS" >> "$GITHUB_OUTPUT"
-    - uses: actions/cache@v6
+      # the manylinux containers set AUDITWHEEL_PLAT
+      run: echo "name=${AUDITWHEEL_PLAT:-$ImageOS}" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@v6
       id: cache
       with:
-        path: ${{ runner.temp }}/onnxruntime
+        # in a container, runner.temp is the host's path
+        path: ~/onnxruntime
         key: onnxruntime-${{ steps.image.outputs.name }}-${{ runner.arch }}-${{ hashFiles('scripts/build_onnxruntime.sh', 'scripts/fetch_onnxruntime_source.py') }}
     - name: Build ONNX Runtime
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends ninja-build
-        scripts/build_onnxruntime.sh "$RUNNER_TEMP/onnxruntime"
+        if [ "$RUNNER_OS" = Linux ] && ! command -v ninja > /dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build
+        fi
+        scripts/build_onnxruntime.sh ~/onnxruntime
+    # saved right away, so a later step that fails doesn't throw away the build
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ~/onnxruntime
+        key: ${{ steps.cache.outputs.cache-primary-key }}
     - shell: bash
-      run: echo "ORT_LIB_LOCATION=$RUNNER_TEMP/onnxruntime" >> "$GITHUB_ENV"
+      run: |
+        if [ "$RUNNER_OS" = Windows ]; then
+          echo "ORT_LIB_LOCATION=$(cygpath -w ~/onnxruntime)" >> "$GITHUB_ENV"
+          # ONNX Runtime is built with the static C and C++ runtime, so rclip links it too, and runs on Windows
+          # without the Visual C++ Redistributable
+          echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+        else
+          echo "ORT_LIB_LOCATION=$HOME/onnxruntime" >> "$GITHUB_ENV"
+        fi

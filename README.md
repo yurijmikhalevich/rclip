@@ -95,7 +95,7 @@ cd photos && rclip "search query"
 
 <img alt="rclip usage demo" src="https://raw.githubusercontent.com/yurijmikhalevich/rclip/main/resources/rclip-usage.gif" width="640px" />
 
-The first run in a directory indexes its images. How long it takes depends on their number and your CPU: 7 minutes for 50,000 images and 3 hours for 1.28 million on an M1 Max MacBook, or 15 hours for 84,725 photos on a NAS with an Intel Celeron J3455. Later runs only index added or changed images and drop deleted ones; if nothing changed, pass `--no-indexing` (`-n`) to skip the check.
+The first run in a directory indexes its images. How long it takes depends on their number and your CPU: 7 minutes for 50,000 images and 3 hours for 1.28 million on an M1 Max MacBook, or 15 hours for 84,725 photos on a NAS with an Intel Celeron J3455. Later runs only index added or changed images and drop deleted ones; if nothing changed, pass `--no-indexing` (`-n`) to skip the check. To index new images ahead of time, e.g. from a nightly cron job, run `cd photos && rclip --index-only`.
 
 Video demo: https://www.youtube.com/watch?v=tAJHXOkHidw.
 
@@ -208,7 +208,7 @@ Run `rclip --help` (`-h`) to see this list in your terminal.
 
 | Option | Description |
 | --- | --- |
-| `query` | A text query or a path/URL to an image file. Cannot be used with `--interactive`. A relative path must be prefixed with `./` (e.g. `./cat.jpg`). Any query can be prefixed with a multiplier, e.g. `2:cat` or `0.5:./cat.jpg`. |
+| `query` | A text query or a path/URL to an image file. Cannot be used with `--interactive` or `--index-only`. A relative path must be prefixed with `./` (e.g. `./cat.jpg`). Any query can be prefixed with a multiplier, e.g. `2:cat` or `0.5:./cat.jpg`. |
 | `--add`, `-a`, `+` `QUERY` | A query to add to the main query. Can be used multiple times. |
 | `--subtract`, `--sub`, `-s`, `-` `QUERY` | A query to subtract from the main query. Can be used multiple times. |
 | `--top`, `-t` `N` | Number of top results to display, or search results to load per batch with `--interactive`. Default: `10`, or `100` with `--interactive`; interactive maximum: `100`. |
@@ -221,10 +221,9 @@ Run `rclip --help` (`-h`) to see this list in your terminal.
 | `--json` | Output results as a JSON array of `{"score": ..., "filepath": ...}` objects, ordered from the best match. |
 | `--preview-height`, `-H` `PX` | Preview height in pixels. Default: `400`. |
 | `--no-indexing`, `--skip-index`, `--skip-indexing`, `-n` | Skip updating the index. Use only when no images were added, changed, or removed since the last run. |
+| `--index-only` | Only update the index, without searching. Accepts only the indexing options `--indexing-batch-size`, `--exclude`, and `--max-image-megapixels`. |
 | `--indexing-batch-size`, `-b` `N` | Image batch size for indexing. Larger values may slightly speed up indexing on some hardware but use more RAM. Default: `8`. |
-| `--exclude-dir` `DIR` | Directory to exclude from search. Can be used multiple times. Specifying this overrides the default of `@eaDir`, `node_modules`, `.git`, and `System Volume Information`. |
-| `--include-hidden` | Index dot-prefixed hidden files and directories (e.g. `.DS_Store`, `._IMG_1234.JPG`, `.Spotlight-V100`). Skipped by default since they are usually OS metadata rather than user files. |
-| `--experimental-raw-support` | Index [RAW images](#which-formats-does-rclip-support). |
+| `--exclude` `PATTERN` | Skip files and directories matching a [gitignore pattern](https://git-scm.com/docs/gitignore#_pattern_format), matched from the current directory, with `/` between folders, and ignoring case, e.g. `--exclude '*.png'` or `--exclude Archive/`. Can be used multiple times. By default, **rclip** skips hidden files and directories, which are usually OS metadata, `@eaDir`, `node_modules`, `System Volume Information`, `$RECYCLE.BIN`, Synology's `#recycle` and `#snapshot`, and QNAP's `@Recycle` and `@Recently-Snapshot`; a pattern starting with `!` indexes them anyway, e.g. `--exclude '!.*'`. Excluded images that are already indexed stay in the index but don't show up in results. |
 | `--max-image-megapixels` `MP` | Maximum size, in megapixels, an image may have to be indexed. Larger images are skipped to avoid running out of memory on huge or maliciously crafted images. Pass `none` to disable the limit. Default: chosen automatically based on the available memory. |
 | `--version`, `-v` | Print the **rclip** version and exit. |
 | `--help`, `-h` | Show the help message and exit. |
@@ -235,17 +234,11 @@ The output modes `--interactive`/`--force-interactive`, `--preview`/`--force-pre
 
 ### Which formats does **rclip** support?
 
-**rclip** always indexes the following image formats: `jpg`, `jpeg`, `png`, `webp`, `tiff`, `tif`, `bmp`, `gif`, `jp2`, `pnm`, `pbm`, `pgm`, and `ppm`.
+**rclip** always indexes the following image formats: `jpg`, `jpeg`, `png`, `webp`, `tiff`, `tif`, `bmp`, `gif`, `jp2`, `jxl`, `pnm`, `pbm`, `pgm`, and `ppm`.
 
 HEIC is supported on macOS (Image I/O) and Windows (WIC) when an HEIF/HEVC codec is installed; rclip doesn't bundle one. HEIC isn't available on Linux yet.
 
-RAW formats (`3fr`, `arw`, `cr2`, `cr3`, `dng`, `erf`, `iiq`, `mos`, `mrw`, `nef`, `nrw`, `orf`, `pef`, `raf`, `rw2`, and `srw`) are supported when you pass the `--experimental-raw-support` flag:
-
-```bash
-rclip --experimental-raw-support cat
-```
-
-With this flag, a RAW file is skipped if an image with the same name (e.g., a JPEG export) sits next to it.
+It also indexes RAW formats: `3fr`, `arw`, `cr2`, `cr3`, `dng`, `erf`, `iiq`, `mos`, `mrw`, `nef`, `nrw`, `orf`, `pef`, `raf`, `rw2`, and `srw`. A RAW file is skipped if an image with the same name, such as the JPEG a camera saves next to it, sits in the same directory, so the shot doesn't show up twice. To index the RAW files instead, exclude the other images, e.g. `--exclude '*.jpg'`; to skip RAW files, exclude them, e.g. `--exclude '*.cr2'`.
 
 ### How does **rclip** work?
 

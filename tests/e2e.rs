@@ -207,6 +207,17 @@ fn search_heic() {
 }
 
 #[test]
+fn search_jxl() {
+  let (success, output) = Run::new().output(&fixtures().join("images jxl"), &["bee"]);
+  assert!(success, "{output}");
+  let results = results(&output);
+  let names: Vec<_> = results.iter().map(|(path, _)| path.trim_start_matches("<test_images_dir>")).collect();
+  assert_eq!(names, ["bee.jxl", "bee.jpg"], "{output}");
+  // the JPEG XL file was encoded from the JPEG's pixels, so the two should look alike to the model
+  assert!((results[0].1 - 0.270).abs() <= 0.003 && (results[1].1 - 0.259).abs() <= 0.002, "{output}");
+}
+
+#[test]
 fn search_animated_gif() {
   let output = snapshot_test(&images(), &["bee animated", "--top", "15"], "test_search_animated_gif");
   assert!(output.contains("bee_animated.gif"));
@@ -342,17 +353,15 @@ fn handles_addition_and_deletion_of_images() {
 }
 
 #[test]
-fn ignores_raw_files_if_raw_support_is_disabled() {
-  snapshot_test(&raw(), &["boat on a lake"], "test_ignores_raw_files_if_raw_support_is_disabled");
+fn ignores_raw_if_there_is_a_png_named_the_same_way_in_the_same_dir() {
+  snapshot_test(&raw(), &["boat on a lake"], "test_ignores_raw_if_there_is_a_png_named_the_same_way_in_the_same_dir");
 }
 
 #[test]
-fn ignores_raw_if_there_is_a_png_named_the_same_way_in_the_same_dir() {
-  snapshot_test(
-    &raw(),
-    &["--experimental-raw-support", "boat on a lake"],
-    "test_ignores_raw_if_there_is_a_png_named_the_same_way_in_the_same_dir",
-  );
+fn indexes_raw_if_the_png_named_the_same_way_is_excluded() {
+  let (success, output) = Run::new().output(&raw(), &["--exclude", "*.png", "boat on a lake"]);
+  assert!(success, "rclip failed:\n{output}");
+  assert!(results(&output)[0].0.ends_with("boats on a lake.ARW"), "{output}");
 }
 
 #[test]
@@ -367,7 +376,7 @@ fn can_read_raw_images() {
     ("a red wooden house", "RAW_FUJIFILM_FINEPIX_S5000.RAF", "test_can_read_raf_images"),
     ("yellow autumn bushes", "RAW_PANASONIC_DMC-LX7.RW2", "test_can_read_rw2_images"),
   ] {
-    let output = snapshot_test(&raw(), &["--experimental-raw-support", query], snapshot);
+    let output = snapshot_test(&raw(), &[query], snapshot);
     assert!(results(&output)[0].0.ends_with(file), "{output}");
   }
 }
@@ -431,6 +440,17 @@ fn no_indexing_searches_the_existing_index_only() {
 }
 
 #[test]
+fn index_only_indexes_without_searching() {
+  let run = Run::new();
+  let (success, output) = run.output(&images(), &["--index-only"]);
+  assert!(success, "{output}");
+  assert_eq!(output, "");
+  let (success, output) = run.output(&images(), &["kitty", "--no-indexing"]);
+  assert!(success, "{output}");
+  assert!(!results(&output).is_empty(), "{output}");
+}
+
+#[test]
 fn interactive_rejects_unsupported_terminal_in_non_tty() {
   let run = Run::new();
   let output = run.rclip(&fixtures().join("empty_directory"), &["--interactive"]);
@@ -441,7 +461,9 @@ fn interactive_rejects_unsupported_terminal_in_non_tty() {
 #[test]
 fn rejects_conflicting_arguments() {
   let run = Run::new();
-  for args in [&["--force-interactive", "--force-preview"][..], &["--interactive", "cat"], &[]] {
+  for args in
+    [&["--force-interactive", "--force-preview"][..], &["--interactive", "cat"], &[], &["--index-only", "cat"]]
+  {
     let output = run.rclip(&images(), args);
     assert_eq!(output.status.code(), Some(2), "{args:?}");
   }

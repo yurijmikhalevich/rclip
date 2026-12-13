@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       sign_windows:
-        description: Sign the Windows binary and MSI
+        description: Sign the Windows binaries and MSIs
         type: boolean
         default: false
 
@@ -73,25 +73,50 @@ jobs:
     strategy:
       matrix:
         include:
+          # A binary needs at least the glibc and libstdc++ it was linked against. manylinux_2_28 has RHEL 8's,
+          # and its GCC links the parts of its newer libstdc++ that RHEL 8's lacks into the binary. The images are pinned,
+          # since their toolchain goes into the released binaries: these were the latest on 2026-12-04, with GCC 14.2.1.
+          # validate.yaml caches ONNX Runtime built in the same images for release tags.
           - target: x86_64-unknown-linux-gnu
             runner: ubuntu-22.04
+            container: quay.io/pypa/manylinux_2_28_x86_64@sha256:20b14c7172d4a8bb3f24aeb822d14a3b1f8c1868382a4be73f4db74c3df6b2c3
           - target: aarch64-unknown-linux-gnu
             runner: ubuntu-22.04-arm
+            container: quay.io/pypa/manylinux_2_28_aarch64@sha256:d2e43b82ee3779a47db865c05ac239870f58f7426be9ac1ef83058917cffa518
           - target: aarch64-apple-darwin
             runner: macos-15
           - target: x86_64-pc-windows-msvc
             runner: windows-2022
+          - target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
     runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
     steps:
       - uses: actions/checkout@v6
         with:
           submodules: true
-      - uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2 # v2.90.2
+      - if: matrix.container
+        run: |
+          dnf install -y nasm ninja-build openssl-devel
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          # install-action's aarch64 build needs a newer glibc
+          ~/.cargo/bin/cargo install --locked cargo-auditable@0.7.7
+      - if: ${{ !matrix.container }}
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-auditable@0.7.7
+          # only the binaries whose checksums the action's manifests pin, never another installer
+          fallback: none
       - uses: ./.github/actions/rust-build-setup
       # cargo-auditable records the crates compiled into the binary, which the SBOM is generated from
       - run: cargo auditable build --release --locked
+      # the binaries link the C and C++ runtime statically, so they run without the Visual C++ Redistributable
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          llvm-readobj --coff-imports target/release/rclip.exe | tee imports.txt | grep 'Name:'
+          ! grep -iE 'Name: (vcruntime|msvcp)' imports.txt
       - uses: actions/upload-artifact@v7
         with:
           name: binary-${{ matrix.target }}
@@ -112,6 +137,9 @@ jobs:
             runner: macos-15
           - target: x86_64-pc-windows-msvc
             runner: windows-2022
+          # Packaging doesn't run the binary, so the ARM one is packaged and signed on x64, like the MSIs.
+          - target: aarch64-pc-windows-msvc
+            runner: windows-2022
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
@@ -121,9 +149,11 @@ jobs:
         with:
           python-version: '3.13'
       - uses: ./.github/actions/setup-syft
-      - uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2 # v2.90.2
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-about@0.9.3
+          # only the binaries whose checksums the action's manifests pin, never another installer
+          fallback: none
       - uses: actions/download-artifact@v8
         with:
           name: binary-${{ matrix.target }}
@@ -138,9 +168,10 @@ jobs:
         uses: ./.github/actions/sign-windows
         with:
           file: target/release/rclip.exe
-          username: ${{ secrets.ES_USERNAME }}
-          password: ${{ secrets.ES_PASSWORD }}
-          totp-secret: ${{ secrets.ES_TOTP_SECRET }}
+          username: ${{ secrets.WINDOWS_SIGNING_USERNAME }}
+          password: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          credential-id: ${{ secrets.WINDOWS_SIGNING_CREDENTIAL_ID }}
+          totp-secret: ${{ secrets.WINDOWS_SIGNING_TOTP_SECRET }}
       - run: release-utils/package.sh ${{ matrix.target }}
         shell: bash
       - uses: actions/upload-artifact@v7
@@ -148,6 +179,36 @@ jobs:
           name: rclip-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
+
+  # RHEL 8 has the oldest glibc and libstdc++ the Linux binaries support.
+  rhel8-test:
+    needs: package
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: quay.io/rockylinux/rockylinux:8@sha256:e8a49c5403b687db05d4d67333fa45808fbe74f36e683cec7abb1f7d0f2338c6
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: rclip-${{ matrix.target }}
+          path: dist/
+      - name: Index and search
+        env:
+          HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
+        # a container's default shell is sh, which would let rclip fail after printing its results
+        shell: bash
+        run: |
+          tar xzf dist/rclip-*.tar.gz -C dist
+          mkdir "$RUNNER_TEMP/images"
+          cp tests/e2e/images/cat.jpg "tests/e2e/images/boats on a lake.png" tests/e2e/images/tree.webp "$RUNNER_TEMP/images"
+          cd "$RUNNER_TEMP/images"
+          "$GITHUB_WORKSPACE"/dist/rclip-*/rclip cat | tee /dev/stderr | sed -n 2p | grep -F cat.jpg
 
   # The LibRaw sources are published with each release, before the binaries built from them.
   libraw-source:
@@ -180,6 +241,8 @@ jobs:
             runner: macos-15
           - target: x86_64-pc-windows-msvc
             runner: windows-2022
+          - target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
@@ -301,46 +364,62 @@ jobs:
     if: >-
       (github.event_name == 'push' && needs.parse_tag.outputs.is_stable_version == 'true') ||
       github.event_name == 'workflow_dispatch'
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
+    # Advanced Installer builds the MSI of either architecture
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v8
         with:
-          name: rclip-x86_64-pc-windows-msvc
+          name: rclip-${{ matrix.target }}
           path: dist/
-      - run: Expand-Archive dist/rclip-x86_64-pc-windows-msvc.zip -DestinationPath dist
+      - run: Expand-Archive dist/rclip-${{ matrix.target }}.zip -DestinationPath dist
       - name: Install Advinst
         uses: caphyon/advinst-github-action@7edde34c6ff935e53e3de72a5699efcfceb5f6c6 # v2.0.3
         with:
           advinst-version: '23.5'
           advinst-enable-automation: 'true'
-      - run: '& ./release-utils/windows/build-msi.ps1 "${{ needs.parse_tag.outputs.version }}"'
+      - run: '& ./release-utils/windows/build-msi.ps1 "${{ needs.parse_tag.outputs.version }}" ${{ matrix.arch }}'
       - if: github.event_name == 'push' || inputs.sign_windows
         uses: ./.github/actions/sign-windows
         with:
-          file: build-msi/rclip-SetupFiles/rclip.msi
-          username: ${{ secrets.ES_USERNAME }}
-          password: ${{ secrets.ES_PASSWORD }}
-          totp-secret: ${{ secrets.ES_TOTP_SECRET }}
+          file: build-msi/rclip-${{ matrix.arch }}.msi
+          username: ${{ secrets.WINDOWS_SIGNING_USERNAME }}
+          password: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          credential-id: ${{ secrets.WINDOWS_SIGNING_CREDENTIAL_ID }}
+          totp-secret: ${{ secrets.WINDOWS_SIGNING_TOTP_SECRET }}
       - uses: actions/upload-artifact@v7
         with:
-          name: windows
-          path: build-msi/rclip-SetupFiles/rclip.msi
+          name: windows-${{ matrix.arch }}
+          path: build-msi/rclip-${{ matrix.arch }}.msi
           if-no-files-found: error
 
   windows-test:
     needs: [parse_tag, windows-build]
-    runs-on: windows-2022
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2022
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
         with:
           submodules: true
       - uses: actions/download-artifact@v8
         with:
-          name: windows
+          name: windows-${{ matrix.arch }}
       - name: Install MSI
         run: |
-          $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/i rclip.msi /quiet /norestart'
+          $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/i rclip-${{ matrix.arch }}.msi /quiet /norestart'
           if ($process.ExitCode -notin 0, 3010) { throw "msiexec failed with exit code $($process.ExitCode)" }
       - uses: ./.github/actions/test-system-rclip
         env:
@@ -383,12 +462,13 @@ jobs:
           { echo 'highlights<<EOF'; grep '^- ' "$RUNNER_TEMP/highlights.md" || true; echo EOF; } >> "$GITHUB_OUTPUT"
 
   create_release:
-    needs: [parse_tag, highlights, libraw-source, wheel-test, snap-test, windows-test]
+    needs: [parse_tag, highlights, libraw-source, wheel-test, rhel8-test, snap-test, windows-test]
     # A job is skipped when a job it needs fails, so every package's test must have succeeded. Only the
-    # MSI is skipped on purpose, for pre-releases.
+    # MSIs are skipped on purpose, for pre-releases.
     if: >-
       github.event_name == 'push' && !cancelled() &&
-      needs.libraw-source.result == 'success' && needs.wheel-test.result == 'success' && needs.snap-test.result == 'success' &&
+      needs.libraw-source.result == 'success' && needs.wheel-test.result == 'success' &&
+      needs.rhel8-test.result == 'success' && needs.snap-test.result == 'success' &&
       (needs.windows-test.result == 'success' || needs.parse_tag.outputs.is_stable_version == 'false')
     runs-on: ubuntu-22.04
     permissions:
@@ -400,7 +480,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           # the packages, not the bare binaries they were made from
-          pattern: '{rclip-*,snap-*,windows,libraw-source}'
+          pattern: '{rclip-*,snap-*,windows-*,libraw-source}'
           path: artifacts/
           merge-multiple: true
       - name: Rename the snaps for the GitHub releases page

@@ -29,5 +29,13 @@ runs:
         $rclip = (Get-Command rclip).Source
         "RCLIP_TEST_RCLIP=$rclip" >> $env:GITHUB_ENV
         & $rclip --version
+    # The default data directory is under target/, which rust-cache saves with every file deleted but the
+    # directories kept, so a restored one has an empty Core ML package that rclip takes for a downloaded one.
+    - uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/rclip-test-data
+        key: rclip-test-data-${{ runner.os }}-${{ hashFiles('src/model/download.rs') }}
     - run: cargo test --release --locked --test e2e
       shell: bash
+      env:
+        RCLIP_TEST_DATADIR: ${{ runner.temp }}/rclip-test-data

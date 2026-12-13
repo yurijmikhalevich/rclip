@@ -3,7 +3,7 @@ use std::io::Cursor;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 
-use super::{IMAGE_RAW_EXT, ImageError, RgbImage, check_pixel_limit, heif, jp2, jpeg, raw};
+use super::{IMAGE_RAW_EXT, ImageError, RgbImage, check_pixel_limit, heif, jp2, jpeg, jxl, raw};
 
 /// Decodes an encoded image into upright RGB pixels.
 ///
@@ -24,6 +24,7 @@ pub fn decode(
     Format::Heif => heif::decode(data, max_pixels, min_side),
     Format::Jp2 => jp2::decode(data, max_pixels, min_side),
     Format::Jpeg => jpeg::decode(data, max_pixels, min_side).map(|image| image.oriented(super::orientation(data))),
+    Format::Jxl => Ok(to_rgb(jxl::decode(data, max_pixels)?)),
     Format::Generic(format) => Ok(to_rgb(decode_generic(data, format, max_pixels)?)),
   }
 }
@@ -35,13 +36,12 @@ pub fn decode_flattened(
   background: u8,
   min_side: Option<u32>,
 ) -> Result<RgbImage, ImageError> {
-  match format(data, extension)? {
-    Format::Generic(format) => {
-      let image = decode_generic(data, format, None)?;
-      if image.color().has_alpha() { Ok(flatten(&image.into_rgba8(), background)) } else { Ok(to_rgb(image)) }
-    }
-    _ => decode(data, extension, None, min_side),
-  }
+  let image = match format(data, extension)? {
+    Format::Generic(format) => decode_generic(data, format, None)?,
+    Format::Jxl => jxl::decode(data, None)?,
+    _ => return decode(data, extension, None, min_side),
+  };
+  if image.color().has_alpha() { Ok(flatten(&image.into_rgba8(), background)) } else { Ok(to_rgb(image)) }
 }
 
 /// The decoder an image needs.
@@ -50,6 +50,7 @@ enum Format {
   Heif,
   Jp2,
   Jpeg,
+  Jxl,
   /// Decoded by the `image` crate.
   Generic(ImageFormat),
 }
@@ -61,6 +62,8 @@ fn format(data: &[u8], extension: &str) -> Result<Format, ImageError> {
     Format::Heif
   } else if jp2::is_jp2(data) {
     Format::Jp2
+  } else if jxl::is_jxl(data) {
+    Format::Jxl
   } else {
     match image::guess_format(data).map_err(|_| ImageError::Unidentified)? {
       ImageFormat::Jpeg => Format::Jpeg,
@@ -115,6 +118,28 @@ mod tests {
     assert_eq!((image.width, image.height), (32, 64));
     let pixel = |x: u32, y: u32| &image.pixels[((y * image.width + x) * 3) as usize..][..3];
     assert_eq!((pixel(16, 8), pixel(16, 56)), ([255, 0, 0].as_slice(), [0, 0, 255].as_slice()));
+  }
+
+  #[test]
+  fn turns_jpeg_xl_images_upright() {
+    // A JPEG XL transcode of a 64x32 JPEG, red on the left and blue on the right, tagged to be rotated 90° clockwise.
+    let image = decode(include_bytes!("testdata/orientation6.jxl"), "jxl", None, None).unwrap();
+    assert_eq!((image.width, image.height), (32, 64));
+    let pixel = |x: u32, y: u32| &image.pixels[((y * image.width + x) * 3) as usize..][..3];
+    assert!(pixel(16, 8)[0] > 250 && pixel(16, 56)[2] > 250);
+  }
+
+  #[test]
+  fn flattens_jpeg_xl_transparency_onto_the_background() {
+    // An opaque red pixel and a transparent white one.
+    let image = decode_flattened(include_bytes!("testdata/alpha.jxl"), "jxl", 0x12, None).unwrap();
+    assert_eq!(image.pixels, [255, 0, 0, 0x12, 0x12, 0x12]);
+  }
+
+  #[test]
+  fn rejects_jpeg_xl_images_over_the_pixel_limit() {
+    let result = decode(include_bytes!("testdata/orientation6.jxl"), "jxl", Some(2047), None);
+    assert!(matches!(result, Err(ImageError::TooLarge { pixels: 2048, limit: 2047 })));
   }
 
   #[test]

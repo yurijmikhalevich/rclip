@@ -37,9 +37,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: true
-      - uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2 # v2.90.2
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-about@0.9.3
+          # only the binaries whose checksums the action's manifests pin, never another installer
+          fallback: none
       - name: Check the dependency policy and generate the third-party notices
         run: scripts/third_party_notices.sh > THIRD_PARTY_NOTICES.txt
       - uses: actions/upload-artifact@v7
@@ -56,16 +58,29 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: true
-      - uses: actions/setup-python@v7
+      # The scanned sources are fixed by Cargo.lock and the LibRaw commit, and the scan by this file, so the report
+      # is reused until one of them changes.
+      - id: libraw
+        run: echo "commit=$(git rev-parse HEAD:vendor/libraw)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: report
+        with:
+          path: scancode-dependencies.json
+          key: scancode-dependencies-${{ steps.libraw.outputs.commit }}-${{ hashFiles('Cargo.lock', '.github/workflows/compliance-deep-audit.yaml') }}
+      - if: steps.report.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Install ScanCode
+        if: steps.report.outputs.cache-hit != 'true'
         run: python -m pip install scancode-toolkit==32.5.0 'pluggy<1.7'
       - name: Collect the sources of the crates and of LibRaw
+        if: steps.report.outputs.cache-hit != 'true'
         run: |
           cargo vendor --locked dependencies > /dev/null
           cp -R vendor/libraw dependencies/libraw
       - name: Generate informational ScanCode licence report
+        if: steps.report.outputs.cache-hit != 'true'
         run: scancode --processes 4 --license --package --copyright --json-pp scancode-dependencies.json dependencies
       - uses: actions/upload-artifact@v7
         with:
@@ -88,7 +103,7 @@ jobs:
           python -m pip install scancode-toolkit==32.5.0 'pluggy<1.7'
           sudo apt-get update
           sudo apt-get install -y p7zip-full squashfs-tools
-      - name: Download latest archives, MSI, and Snaps
+      - name: Download latest archives, MSIs, and Snaps
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download --pattern 'rclip-*.tar.gz' --pattern 'rclip-*.zip' --pattern '*.msi' --pattern '*.snap' --dir release-artifacts
@@ -98,8 +113,13 @@ jobs:
           for archive in release-artifacts/rclip-*.tar.gz; do
             tar xzf "$archive" -C archives-root
           done
-          7z x -oarchives-root release-artifacts/rclip-*.zip >/dev/null
-          7z x -omsi-root release-artifacts/*.msi >/dev/null
+          # 7z extracts one archive per call
+          for archive in release-artifacts/rclip-*.zip; do
+            7z x -oarchives-root "$archive" >/dev/null
+          done
+          for msi in release-artifacts/*.msi; do
+            7z x -o"msi-root/$(basename "$msi" .msi)" "$msi" >/dev/null
+          done
           unsquashfs -d snap-amd64-root release-artifacts/*-amd64.snap >/dev/null
           unsquashfs -d snap-arm64-root release-artifacts/*-arm64.snap >/dev/null
       - name: Generate informational release artifact ScanCode reports

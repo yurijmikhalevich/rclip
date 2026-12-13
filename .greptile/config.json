@@ -1,0 +1,7 @@
+{
+  "ignorePatterns": "vendor/**\nsrc/imaging/testdata/**",
+  "summarySection": {
+    "included": true,
+    "collapsible": false
+  }
+}
