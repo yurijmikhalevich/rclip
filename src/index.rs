@@ -76,10 +76,6 @@ pub fn ensure_index(
   directory: &str,
   options: &IndexOptions,
 ) -> Result<()> {
-  eprintln!(
-    "checking images in the current directory for changes; \
-     use \"--no-indexing\" to skip this if no images were added, changed, or removed"
-  );
   // Read before the walk, so that an image another rclip run indexes meanwhile is not taken for a missing one.
   let indexed = db.filepaths(directory)?;
   let progress = progress_bar();

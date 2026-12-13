@@ -442,9 +442,11 @@ fn no_indexing_searches_the_existing_index_only() {
 #[test]
 fn index_only_indexes_without_searching() {
   let run = Run::new();
-  let (success, output) = run.output(&images(), &["--index-only"]);
-  assert!(success, "{output}");
-  assert_eq!(output, "");
+  let output = run.rclip(&images(), &["--index-only"]);
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(output.status.success(), "{stderr}");
+  assert!(output.stdout.is_empty());
+  assert!(!stderr.contains("--no-indexing"), "{stderr}");
   let (success, output) = run.output(&images(), &["kitty", "--no-indexing"]);
   assert!(success, "{output}");
   assert!(!results(&output).is_empty(), "{output}");
