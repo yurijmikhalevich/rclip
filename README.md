@@ -104,7 +104,11 @@ brew install yurijmikhalevich/tap/rclip
 
 ### Windows
 
-Download and run the installer for [x64](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-x64.msi) or [ARM](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-arm64.msi).
+```powershell
+scoop install rclip
+```
+
+Or download and run the installer for [x64](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-x64.msi) or [ARM](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-arm64.msi).
 
 **Note:** Windows 10 or newer is required.
 
