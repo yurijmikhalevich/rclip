@@ -59,6 +59,20 @@ impl OnnxModel {
     Ok(OnnxModel { session: Mutex::new(AnySession::File(session)) })
   }
 
+  /// Loads the model onto the GPU that Dawn, which ONNX Runtime's WebGPU execution provider runs on, prefers for
+  /// performance: a dedicated GPU when there is one. It fails rather than falling back to the CPU, so that `--gpu`
+  /// never silently indexes slower than the user expects.
+  #[cfg(feature = "webgpu")]
+  pub fn load_on_gpu(path: &Path) -> Result<Self> {
+    let requirement = if cfg!(windows) { "Direct3D 12" } else { "Vulkan (libvulkan.so.1) and a Vulkan driver" };
+    let gpu = ort::ep::WebGPU::default().build().error_on_failure();
+    let session = builder().and_then(|builder| builder.with_execution_providers([gpu])?.commit_from_file(path));
+    let session = session.with_context(|| format!("cannot load the model at {}", path.display())).with_context(|| {
+      format!("cannot index on the GPU, which needs {requirement}; run rclip without --gpu to index on the CPU")
+    })?;
+    Ok(OnnxModel { session: Mutex::new(AnySession::File(session)) })
+  }
+
   /// Writes `model` to `cache` in ONNX Runtime's own format, optimized only in ways that suit every CPU, so a
   /// data directory shared by several machines stays correct.
   pub fn write_cache(model: &Path, cache: &Path) -> Result<()> {

@@ -70,7 +70,10 @@ fn run(options: &Options) -> Result<ExitCode> {
     };
     let index_options = index::IndexOptions { batch_size: args.indexing_batch_size, max_pixels, workers };
     let encoder = || -> Result<index::Encoder> {
-      let encoder = model.index_encoder()?;
+      let encoder = model.index_encoder(
+        #[cfg(feature = "webgpu")]
+        args.gpu,
+      )?;
       Ok(Box::new(move |batch| encoder.encode(batch)))
     };
     index::ensure_index(&db, encoder, &filter, &directory, &index_options)?;

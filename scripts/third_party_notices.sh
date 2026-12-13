@@ -56,3 +56,9 @@ section "LibRaw $libraw, used under the Common Development and Distribution Lice
 Its source code is at https://github.com/LibRaw/LibRaw/tree/$libraw" \
   vendor/libraw/COPYRIGHT vendor/libraw/LICENSE.CDDL compliance/notices/ADOBE-DNG-PATENT-LICENSE.txt
 section "ONNX Runtime $onnxruntime" "compliance/onnxruntime-$onnxruntime"/{LICENSE,ThirdPartyNotices.txt}
+
+# The Linux and Windows binaries index on the GPU through ONNX Runtime's WebGPU execution provider, which runs on Dawn.
+# ONNX Runtime's notices cover Dawn, but not the header-only libraries Dawn is compiled with.
+if [[ $* != *apple* ]]; then
+  section "Vulkan-Headers, Vulkan-Utility-Libraries, and SPIRV-Headers (compiled into Dawn)" compliance/dawn/*
+fi
