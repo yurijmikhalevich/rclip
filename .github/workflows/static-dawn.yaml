@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 defaults:
   run:
@@ -146,6 +147,7 @@ jobs:
 
   # builds both binaries with the release toolchain: GCC 14 in the image release.yaml builds the Linux binaries in
   build-manylinux:
+    if: false
     runs-on: ubuntu-22.04
     container: quay.io/pypa/manylinux_2_28_x86_64@sha256:20b14c7172d4a8bb3f24aeb822d14a3b1f8c1868382a4be73f4db74c3df6b2c3
     steps:
@@ -190,6 +192,7 @@ jobs:
 
   measure-manylinux:
     needs: build-manylinux
+    if: false
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v6
@@ -243,4 +246,56 @@ jobs:
             perf stat -r 300 -e task-clock,page-faults "../rclip-$name" --version 2>&1 > /dev/null | grep -E 'task-clock|page-faults|elapsed'
             echo "== rclip-$name -n cat"
             perf stat -r 60 -e task-clock,page-faults "../rclip-$name" -n cat 2>&1 > /dev/null | grep -E 'task-clock|page-faults|elapsed'
+          done
+
+  # rclip 5.0.0's release zip against the same zip from PR #449's release run (49102211833), which has WebGPU linked in
+  # and dxcompiler.dll next to rclip.exe, both run without --gpu
+  measure-windows-release:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: hyperfine
+      - name: Download both zips
+        run: |
+          gh release download v5.0.0 -p "rclip-${{ matrix.target }}.zip" -O old.zip
+          gh run download 49102211833 -n "rclip-${{ matrix.target }}" -D new
+          unzip -q old.zip -d old
+          unzip -q "new/rclip-${{ matrix.target }}.zip" -d new
+          cp "old/rclip-${{ matrix.target }}/rclip.exe" rclip-cpu.exe
+          mkdir webgpu
+          cp new/rclip-${{ matrix.target }}/{rclip.exe,dxcompiler.dll} webgpu/
+          ls -l rclip-cpu.exe webgpu
+          ./rclip-cpu.exe --version
+          ./webgpu/rclip.exe --version
+      - name: Compare peak memory and time of starting, searching and indexing, alternating which binary goes first
+        run: python -I .github/static-dawn/measure.py rclip-cpu.exe webgpu/rclip.exe
+      - name: Compare starting and searching with hyperfine
+        env:
+          RCLIP_DATADIR: ${{ runner.temp }}/rclip-data
+        run: |
+          python -I .github/static-dawn/measure.py images images 50
+          cd images
+          ../rclip-cpu.exe --index-only
+          for round in 1 2 3 4 5 6 7 8 9 10; do
+            if [ $((round % 2)) = 1 ]; then commands=("../rclip-cpu.exe --version" "../webgpu/rclip.exe --version"); else commands=("../webgpu/rclip.exe --version" "../rclip-cpu.exe --version"); fi
+            hyperfine -N --warmup 10 --runs 100 --style basic "${commands[@]}" | grep -E 'Benchmark|Time'
+          done
+          for round in 1 2 3; do
+            if [ $((round % 2)) = 1 ]; then commands=("../rclip-cpu.exe -n cat" "../webgpu/rclip.exe -n cat"); else commands=("../webgpu/rclip.exe -n cat" "../rclip-cpu.exe -n cat"); fi
+            hyperfine -N --warmup 3 --runs 30 --style basic "${commands[@]}" | grep -E 'Benchmark|Time'
           done
