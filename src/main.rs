@@ -55,6 +55,12 @@ fn run(options: &Options) -> Result<ExitCode> {
   let model = Model::new(files);
 
   if !args.no_indexing {
+    if !args.index_only {
+      eprintln!(
+        "checking images in the current directory for changes; \
+         use \"--no-indexing\" to skip this if no images were added, changed, or removed"
+      );
+    }
     let workers = index::loading_workers();
     let max_pixels = match args.max_image_megapixels {
       MaxImagePixels::Auto => Some(imaging::default_max_image_pixels(workers)),
