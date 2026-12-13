@@ -18,6 +18,7 @@ $project = $advinst.LoadProject($templatePath)
 # MSI versions are numeric; manual runs build the MSIs of pre-releases too
 $project.ProductDetails.Version = $Version -replace "-.*"
 $project.ProductDetails.UpgradeCode.UpgradeCode = "{7C6C2996-8E43-4D30-8D67-1A347DCFEEBF}"
+$project.ProductDetails.SetIcon((Join-Path -Path $currentDir -ChildPath "resources\rclip.ico"), 0)
 
 $packageType, $target = @{ x64 = "amd64", "x86_64-pc-windows-msvc"; arm64 = "arm64", "aarch64-pc-windows-msvc" }[$Arch]
 $project.InstallParameters.PackageType = $packageType
