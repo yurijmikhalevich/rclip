@@ -19,7 +19,17 @@ fn main() {
 /// Links the system's thread-safe LibRaw and builds rclip's shim against its headers.
 #[cfg(feature = "system-libs")]
 fn link_system_libraw() {
-  let libraw = pkg_config::probe_library("libraw_r").expect("LibRaw and its pkg-config file must be installed");
+  let libraw = pkg_config::Config::new()
+    .cargo_metadata(false)
+    .probe("libraw_r")
+    .expect("LibRaw and its pkg-config file must be installed");
+  for path in &libraw.link_paths {
+    println!("cargo:rustc-link-search=native={}", path.display());
+  }
+  // LibRaw's pkg-config file names libstdc++, which macOS doesn't have; cc links the C++ runtime for each platform
+  for lib in libraw.libs.iter().filter(|lib| *lib != "stdc++") {
+    println!("cargo:rustc-link-lib={lib}");
+  }
   cc::Build::new().cpp(true).includes(&libraw.include_paths).file("src/imaging/raw_params.cpp").compile("raw_params");
 }
 
