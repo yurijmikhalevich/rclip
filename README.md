@@ -76,6 +76,13 @@ The snap can only search non-hidden folders in your home directory and, after
   ```
 </details>
 
+#### Unraid
+
+In **Plugins › Install Plugin**, install
+`https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip.plg`. Unraid updates it
+from **Plugins**. rclip keeps its model and indexes on the array, in `/mnt/user/appdata/rclip`, so
+it only runs while the array is started.
+
 ### macOS
 
 ```bash

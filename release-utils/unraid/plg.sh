@@ -1,0 +1,80 @@
+#!/bin/bash
+set -euo pipefail
+
+# Prints the Unraid plugin that installs the given release's x86-64 Linux binary.
+# Usage: plg.sh <version> <path to rclip-x86_64-unknown-linux-gnu.tar.gz>
+
+version=$1
+tarball_sha256=$(sha256sum "$2" | cut -d " " -f 1)
+icon_sha256=$(sha256sum resources/icon-512.png | cut -d " " -f 1)
+repo=https://github.com/yurijmikhalevich/rclip
+# Unraid compares plugin versions as strings, which only orders date-like versions correctly
+plugin_version=$(date -u +%Y.%m.%d.%H%M)
+# kept on the flash drive, since Unraid's root filesystem lives in RAM and the plugin reinstalls at every boot
+flash=/boot/config/plugins/rclip
+app=/usr/local/emhttp/plugins/rclip
+
+cat <<PLG
+<?xml version='1.0' standalone='yes'?>
+<!DOCTYPE PLUGIN>
+<PLUGIN
+  name="rclip"
+  author="Yurij Mikhalevich"
+  version="$plugin_version"
+  pluginURL="$repo/releases/latest/download/rclip.plg"
+  support="$repo/issues"
+  project="$repo"
+  readme="$repo#readme"
+>
+
+<CHANGES>
+### $plugin_version
+- rclip $version: $repo/releases/tag/v$version
+</CHANGES>
+
+<FILE Name="$flash/rclip-$version-x86_64-unknown-linux-gnu.tar.gz">
+<URL>$repo/releases/download/v$version/rclip-x86_64-unknown-linux-gnu.tar.gz</URL>
+<SHA256>$tarball_sha256</SHA256>
+</FILE>
+
+<FILE Name="$flash/rclip.png">
+<URL>https://raw.githubusercontent.com/yurijmikhalevich/rclip/v$version/resources/icon-512.png</URL>
+<SHA256>$icon_sha256</SHA256>
+</FILE>
+
+<FILE Run="/bin/bash">
+<INLINE>
+<![CDATA[
+set -e
+rm -rf $app
+mkdir -p $app
+tar xzf $flash/rclip-$version-x86_64-unknown-linux-gnu.tar.gz --strip-components 1 -C $app
+cp $flash/rclip.png $app/rclip.png
+echo '**rclip**: grep for images – local, offline image search for the terminal. Run \`rclip --help\` to start.' > $app/README.md
+# the model and the indexes go to the array, where they survive reboots, and not to the flash drive, which wears out
+cat > /usr/local/bin/rclip <<'WRAPPER'
+#!/bin/bash
+if ! mountpoint -q /mnt/user; then
+  echo "rclip: start the array first; rclip keeps its model and indexes in /mnt/user/appdata/rclip" >&2
+  exit 1
+fi
+RCLIP_DATADIR=\${RCLIP_DATADIR:-/mnt/user/appdata/rclip} exec $app/rclip "\$@"
+WRAPPER
+chmod +x /usr/local/bin/rclip
+find $flash -name 'rclip-*.tar.gz' ! -name 'rclip-$version-*' -delete
+echo "rclip $version is installed; it keeps its model and indexes in /mnt/user/appdata/rclip"
+]]>
+</INLINE>
+</FILE>
+
+<FILE Run="/bin/bash" Method="remove">
+<INLINE>
+<![CDATA[
+rm -rf $app /usr/local/bin/rclip $flash
+echo "rclip is removed; its model and indexes stay in /mnt/user/appdata/rclip"
+]]>
+</INLINE>
+</FILE>
+
+</PLUGIN>
+PLG
