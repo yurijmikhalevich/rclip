@@ -32,8 +32,8 @@ rclip "an orange cat"
 
 #### Standalone binary
 
-Searches any folder and runs on any distribution with glibc 2.28 or newer, such as Ubuntu 20.04,
-Debian 11, RHEL 8, Fedora 29, and later:
+Runs on any distribution with glibc 2.28 or newer, such as Ubuntu 20.04, Debian 11, RHEL 8,
+Fedora 29, and later:
 
 ```bash
 curl -fsSL https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-$(uname -m)-unknown-linux-gnu.tar.gz | tar xz
