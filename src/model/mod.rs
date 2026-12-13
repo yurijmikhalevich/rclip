@@ -84,6 +84,13 @@ impl Model {
     Ok(self.tokenizer.get().expect("the tokenizer was just loaded"))
   }
 
+  /// Loads what text queries need, ahead of the first one.
+  pub fn load_text(&self) -> Result<()> {
+    self.tokenizer()?;
+    self.textual()?;
+    Ok(())
+  }
+
   /// The encoder is owned by the caller, so its resources are released as soon as indexing finishes.
   pub fn index_encoder(&self) -> Result<IndexEncoder> {
     #[cfg(target_os = "macos")]

@@ -75,24 +75,33 @@ impl Drop for Worker {
 }
 
 fn run(context: &Context, requests: &Receiver<(u64, Request, Arc<AtomicBool>)>, send: impl Fn(Response) -> bool) {
-  while let Ok(mut next) = requests.recv() {
-    // Only the newest request matters; older ones have been cancelled.
-    while let Ok(newer) = requests.try_recv() {
-      next = newer;
+  std::thread::scope(|scope| {
+    // The text model takes a few hundred milliseconds to load, so it loads while the user types the first query.
+    // That search waits for it rather than loading another; it reports the error if loading failed.
+    let model = &context.model;
+    let mut loading = Some(scope.spawn(move || model.load_text().ok()));
+    while let Ok(mut next) = requests.recv() {
+      // Only the newest request matters; older ones have been cancelled.
+      while let Ok(newer) = requests.try_recv() {
+        next = newer;
+      }
+      let (generation, request, cancel) = next;
+      if cancel.load(Ordering::Relaxed) {
+        continue;
+      }
+      if let (Request::Search(_), Some(loading)) = (&request, loading.take()) {
+        loading.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+      }
+      let outcome = handle(context, &request, &cancel);
+      if matches!(outcome, Err(SearchError::Cancelled(_))) || cancel.load(Ordering::Relaxed) {
+        continue;
+      }
+      let outcome = outcome.map_err(|error| error.to_string());
+      if !send(Response { generation, request, outcome }) {
+        return;
+      }
     }
-    let (generation, request, cancel) = next;
-    if cancel.load(Ordering::Relaxed) {
-      continue;
-    }
-    let outcome = handle(context, &request, &cancel);
-    if matches!(outcome, Err(SearchError::Cancelled(_))) || cancel.load(Ordering::Relaxed) {
-      continue;
-    }
-    let outcome = outcome.map_err(|error| error.to_string());
-    if !send(Response { generation, request, outcome }) {
-      return;
-    }
-  }
+  });
 }
 
 fn handle(
