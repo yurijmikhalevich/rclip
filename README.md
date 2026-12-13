@@ -69,14 +69,10 @@ The snap can only search non-hidden folders in your home directory and, after
 </details>
 
 <details>
-  <summary>Alternative options (<code>pip</code> and Homebrew)</summary>
+  <summary>Alternative option (<code>pip</code>)</summary>
 
   ```bash
   pip install rclip
-  ```
-
-  ```bash
-  brew install yurijmikhalevich/tap/rclip
   ```
 </details>
 
