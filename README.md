@@ -42,6 +42,13 @@ sudo mv rclip-*-unknown-linux-gnu/rclip /usr/local/bin/
 
 Run the same commands to update it.
 
+#### Unraid
+
+In **Plugins › Install Plugin**, install
+`https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip.plg`. Unraid updates it
+from **Plugins**. rclip keeps its model and indexes on the array, in `/mnt/user/appdata/rclip`, so
+it only runs while the array is started.
+
 #### Snap
 
 Updates automatically:
@@ -75,13 +82,6 @@ The snap can only search non-hidden folders in your home directory and, after
   pipx install rclip  # or: uv tool install rclip
   ```
 </details>
-
-#### Unraid
-
-In **Plugins › Install Plugin**, install
-`https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip.plg`. Unraid updates it
-from **Plugins**. rclip keeps its model and indexes on the array, in `/mnt/user/appdata/rclip`, so
-it only runs while the array is started.
 
 ### macOS
 
