@@ -25,13 +25,6 @@ $project.InstallParameters.PackageType = $packageType
 $buildPath = Join-Path -Path $currentDir -ChildPath "dist\rclip-$target"
 $project.FilesComponent.AddFolderContentS("appdir", $buildPath)
 
-$pathEnvVar = $project.Environment.NewVariable("PATH", "[APPDIR]")
-$pathEnvVar.InstallOperationType = "CreateOrUpdate"
-$pathEnvVar.RemoveOnUninstall = $true
-$pathEnvVar.IsSystemVariable = $false
-$pathEnvVar.UpdateOperationType = "Append"
-$pathEnvVar.Separator = ";"
-
 $msiBuildPath = Join-Path -Path $currentDir -ChildPath "build-msi"
 if (-not (Test-Path -Path $msiBuildPath -PathType Container)) {
     New-Item -Path $msiBuildPath -ItemType Directory

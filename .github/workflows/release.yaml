@@ -419,8 +419,25 @@ jobs:
           name: windows-${{ matrix.arch }}
       - name: Install MSI
         run: |
-          $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/i rclip-${{ matrix.arch }}.msi /quiet /norestart'
-          if ($process.ExitCode -notin 0, 3010) { throw "msiexec failed with exit code $($process.ExitCode)" }
+          function Msi($arguments) {
+            $process = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "$arguments /quiet /norestart"
+            if ($process.ExitCode -notin 0, 3010) { throw "msiexec $arguments failed with exit code $($process.ExitCode)" }
+          }
+          function Assert-Path($machine, $user) {
+            $actual = foreach ($scope in 'Machine', 'User') {
+              [bool](([Environment]::GetEnvironmentVariable('Path', $scope) -split ';') -like '*\rclip\')
+            }
+            if ($actual[0] -ne $machine -or $actual[1] -ne $user) {
+              throw "expected rclip on the system PATH: $machine, on the user PATH: $user; got $($actual -join ', ')"
+            }
+          }
+          # a per-user install must not need admin rights, and an all-users install must reach every user
+          Msi '/i rclip-${{ matrix.arch }}.msi ALLUSERS=2 MSIINSTALLPERUSER=1'
+          Assert-Path $false $true
+          Msi '/x rclip-${{ matrix.arch }}.msi'
+          Assert-Path $false $false
+          Msi '/i rclip-${{ matrix.arch }}.msi'
+          Assert-Path $true $false
       - uses: ./.github/actions/test-system-rclip
         env:
           HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
