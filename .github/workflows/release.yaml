@@ -120,7 +120,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: binary-${{ matrix.target }}
-          path: target/release/rclip${{ runner.os == 'Windows' && '.exe' || '' }}
+          # on Windows, with the shader compiler that --gpu needs next to rclip.exe
+          path: |
+            target/release/rclip${{ runner.os == 'Windows' && '.exe' || '' }}
+            ${{ runner.os == 'Windows' && 'target/release/dxcompiler.dll' || '' }}
           if-no-files-found: error
 
   # All the other jobs install and test these packages.

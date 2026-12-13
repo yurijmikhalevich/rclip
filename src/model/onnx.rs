@@ -64,7 +64,11 @@ impl OnnxModel {
   /// never silently indexes slower than the user expects.
   #[cfg(feature = "webgpu")]
   pub fn load_on_gpu(path: &Path) -> Result<Self> {
-    let requirement = if cfg!(windows) { "Direct3D 12" } else { "Vulkan (libvulkan.so.1) and a Vulkan driver" };
+    let requirement = if cfg!(windows) {
+      "Direct3D 12 and dxcompiler.dll next to rclip.exe"
+    } else {
+      "Vulkan (libvulkan.so.1) and a Vulkan driver"
+    };
     let gpu = ort::ep::WebGPU::default().build().error_on_failure();
     let session = builder().and_then(|builder| builder.with_execution_providers([gpu])?.commit_from_file(path));
     let session = session.with_context(|| format!("cannot load the model at {}", path.display())).with_context(|| {

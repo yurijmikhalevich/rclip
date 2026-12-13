@@ -65,4 +65,6 @@ if [[ ${OS:-} == Windows_NT ]]; then
   done
   mkdir -p "$output/Release/model_package"
   cp "$output/model_package/Release/model_package.lib" "$output/Release/model_package/"
+  # Dawn loads Microsoft's shader compiler, DXC, from next to rclip.exe when --gpu compiles shaders for Direct3D 12
+  cp "$work/build/Release/dxcompiler.dll" "$output/"
 fi
