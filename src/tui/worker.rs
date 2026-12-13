@@ -48,8 +48,12 @@ pub struct Context {
 impl Worker {
   pub fn spawn<E: Send + 'static>(context: Context, events: Sender<E>, wrap: fn(Response) -> E) -> Self {
     let (requests, requests_rx) = unbounded();
-    let thread =
-      std::thread::spawn(move || run(&context, &requests_rx, |response| events.send(wrap(response)).is_ok()));
+    let thread = std::thread::spawn(move || {
+      let load = || {
+        context.model.load_text().ok();
+      };
+      run(&context, load, &requests_rx, |response| events.send(wrap(response)).is_ok());
+    });
     Worker { requests: Some(requests), cancel: Arc::new(AtomicBool::new(false)), thread: Some(thread) }
   }
 
@@ -74,25 +78,41 @@ impl Drop for Worker {
   }
 }
 
-fn run(context: &Context, requests: &Receiver<(u64, Request, Arc<AtomicBool>)>, send: impl Fn(Response) -> bool) {
-  while let Ok(mut next) = requests.recv() {
-    // Only the newest request matters; older ones have been cancelled.
-    while let Ok(newer) = requests.try_recv() {
-      next = newer;
+/// Runs `load`, which loads the text model, alongside the requests.
+fn run(
+  context: &Context,
+  load: impl FnOnce() + Send,
+  requests: &Receiver<(u64, Request, Arc<AtomicBool>)>,
+  send: impl Fn(Response) -> bool,
+) {
+  std::thread::scope(|scope| {
+    // The text model takes a few hundred milliseconds to load, so it loads while the user types the first query.
+    // That search waits for it rather than loading another; it reports the error if loading failed.
+    let mut loading = Some(scope.spawn(load));
+    while let Ok(mut next) = requests.recv() {
+      // Only the newest request matters; older ones have been cancelled.
+      while let Ok(newer) = requests.try_recv() {
+        next = newer;
+      }
+      let (generation, request, cancel) = next;
+      if cancel.load(Ordering::Relaxed) {
+        continue;
+      }
+      if matches!(request, Request::Search(_))
+        && let Some(loading) = loading.take()
+      {
+        loading.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+      }
+      let outcome = handle(context, &request, &cancel);
+      if matches!(outcome, Err(SearchError::Cancelled(_))) || cancel.load(Ordering::Relaxed) {
+        continue;
+      }
+      let outcome = outcome.map_err(|error| error.to_string());
+      if !send(Response { generation, request, outcome }) {
+        return;
+      }
     }
-    let (generation, request, cancel) = next;
-    if cancel.load(Ordering::Relaxed) {
-      continue;
-    }
-    let outcome = handle(context, &request, &cancel);
-    if matches!(outcome, Err(SearchError::Cancelled(_))) || cancel.load(Ordering::Relaxed) {
-      continue;
-    }
-    let outcome = outcome.map_err(|error| error.to_string());
-    if !send(Response { generation, request, outcome }) {
-      return;
-    }
-  }
+  });
 }
 
 fn handle(
@@ -154,10 +174,15 @@ mod tests {
     }
     drop(sender);
     let responses = std::cell::RefCell::new(Vec::new());
-    run(context, &receiver, |response| {
-      responses.borrow_mut().push(response);
-      true
-    });
+    run(
+      context,
+      || {},
+      &receiver,
+      |response| {
+        responses.borrow_mut().push(response);
+        true
+      },
+    );
     responses.into_inner()
   }
 
@@ -203,6 +228,34 @@ mod tests {
     // A request cancelled while it runs stops with an error instead of finishing.
     let interrupted = handle(&context, &Request::Browse(None), &AtomicBool::new(true));
     assert!(matches!(interrupted, Err(SearchError::Cancelled(_))));
+  }
+
+  #[test]
+  fn browses_while_the_model_loads_and_searches_once_it_has_loaded() {
+    let (requests, requests_rx) = unbounded();
+    let (responses, responses_rx) = unbounded();
+    let (finish_loading, loading_finished) = unbounded::<()>();
+    let request =
+      move |generation, request| requests.send((generation, request, Arc::new(AtomicBool::new(false)))).unwrap();
+    let timeout = std::time::Duration::from_secs(30);
+    std::thread::scope(|scope| {
+      let (requests_rx, responses, loading_finished) = (&requests_rx, &responses, &loading_finished);
+      scope.spawn(move || {
+        let context = context(2);
+        let load = || {
+          loading_finished.recv().ok();
+        };
+        run(&context, load, requests_rx, |response| responses.send(response).is_ok());
+      });
+      request(1, Request::Browse(None));
+      assert_eq!(responses_rx.recv_timeout(timeout).unwrap().generation, 1);
+      request(2, Request::Search("cat".into()));
+      assert!(responses_rx.recv_timeout(std::time::Duration::from_millis(200)).is_err());
+      finish_loading.send(()).unwrap();
+      assert_eq!(responses_rx.recv_timeout(timeout).unwrap().generation, 2);
+      // Closing the channels stops the worker, and the loader if an assertion failed before it finished.
+      drop((request, finish_loading));
+    });
   }
 
   #[test]
