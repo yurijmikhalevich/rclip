@@ -39,6 +39,10 @@ fn link_dawn_utils() {
     }
   }
   assert!(linked >= 2, "Dawn's libraries are not in {onnxruntime}; build it with scripts/build_onnxruntime.sh");
+  if msvc {
+    // the GUIDs Dawn's Direct3D 12 backend names its objects with
+    println!("cargo:rustc-link-lib=dxguid");
+  }
 }
 
 /// Links the system's thread-safe LibRaw and builds rclip's shim against its headers.
