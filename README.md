@@ -106,6 +106,8 @@ brew install yurijmikhalevich/tap/rclip
 
 Download and run the installer for [x64](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-x64.msi) or [ARM](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-arm64.msi).
 
+**Note:** Windows 10 or newer is required.
+
 <details>
   <summary>Alternative options (portable and <code>pip</code>)</summary>
 
