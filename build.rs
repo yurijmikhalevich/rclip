@@ -24,8 +24,13 @@ fn main() {
 fn link_dawn_utils() {
   println!("cargo:rerun-if-env-changed=ORT_LIB_LOCATION");
   let onnxruntime = std::env::var("ORT_LIB_LOCATION").expect("the webgpu feature needs ORT_LIB_LOCATION");
-  for library in ["utils/libdawn_shared_utils.a", "dawn/utils/libdawn_system_utils.a"] {
-    println!("cargo:rustc-link-arg={onnxruntime}/_deps/dawn-build/src/{library}");
+  let (prefix, extension) =
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") { ("", "lib") } else { ("lib", "a") };
+  for library in ["dawn_shared_utils", "dawn_system_utils"] {
+    let name = format!("{prefix}{library}.{extension}");
+    let path = find(&Path::new(&onnxruntime).join("_deps/dawn-build/src"), &name)
+      .unwrap_or_else(|| panic!("{name} is not in {onnxruntime}; build it with scripts/build_onnxruntime.sh"));
+    println!("cargo:rustc-link-arg={}", path.display());
   }
 }
 
@@ -43,6 +48,13 @@ fn link_system_libraw() {
   // asks, makes Homebrew's linkage check fail; cc links the C++ runtime for each platform
   println!("cargo:rustc-link-lib=raw_r");
   cc::Build::new().cpp(true).includes(&libraw.include_paths).file("src/imaging/raw_params.cpp").compile("raw_params");
+}
+
+fn find(directory: &Path, name: &str) -> Option<std::path::PathBuf> {
+  std::fs::read_dir(directory).ok()?.flatten().find_map(|entry| {
+    let path = entry.path();
+    if path.is_dir() { find(&path, name) } else { (entry.file_name() == name).then_some(path) }
+  })
 }
 
 /// Builds LibRaw with lossy (JPEG) and deflate DNG support.
