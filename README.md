@@ -69,10 +69,10 @@ The snap can only search non-hidden folders in your home directory and, after
 </details>
 
 <details>
-  <summary>Alternative option (<code>pip</code>)</summary>
+  <summary>Alternative option (PyPI)</summary>
 
   ```bash
-  pip install rclip
+  pipx install rclip  # or: uv tool install rclip
   ```
 </details>
 
@@ -85,10 +85,10 @@ brew install yurijmikhalevich/tap/rclip
 **Note:** only Apple Silicon (arm64) Macs are supported.
 
 <details>
-  <summary>Alternative options (<code>pip</code> and standalone binary)</summary>
+  <summary>Alternative options (PyPI and standalone binary)</summary>
 
   ```bash
-  pip install rclip
+  pipx install rclip  # or: uv tool install rclip
   ```
 
   ```bash
@@ -105,14 +105,14 @@ Download and run the installer for [x64](https://github.com/yurijmikhalevich/rcl
 **Note:** Windows 10 or newer is required.
 
 <details>
-  <summary>Alternative options (portable and <code>pip</code>)</summary>
+  <summary>Alternative options (portable and PyPI)</summary>
 
   For a portable copy, extract [rclip-x86_64-pc-windows-msvc.zip](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-x86_64-pc-windows-msvc.zip)
   (x64) or [rclip-aarch64-pc-windows-msvc.zip](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-aarch64-pc-windows-msvc.zip)
   (ARM) and add the extracted folder to your `PATH`.
 
   ```bash
-  pip install rclip
+  pipx install rclip  # or: uv tool install rclip
   ```
 </details>
 
