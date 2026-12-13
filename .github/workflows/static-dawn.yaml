@@ -274,8 +274,8 @@ jobs:
         run: |
           gh release download v5.0.0 -p "rclip-${{ matrix.target }}.zip" -O old.zip
           gh run download 49102211833 -n "rclip-${{ matrix.target }}" -D new
-          unzip -q old.zip -d old
-          unzip -q "new/rclip-${{ matrix.target }}.zip" -d new
+          7z x -bso0 old.zip -oold
+          7z x -bso0 "new/rclip-${{ matrix.target }}.zip" -onew
           cp "old/rclip-${{ matrix.target }}/rclip.exe" rclip-cpu.exe
           mkdir webgpu
           cp new/rclip-${{ matrix.target }}/{rclip.exe,dxcompiler.dll} webgpu/
