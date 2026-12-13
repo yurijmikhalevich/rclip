@@ -15,6 +15,8 @@ defaults:
 
 jobs:
   measure:
+    # done; this run measures the release toolchain's builds below
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -142,3 +144,101 @@ jobs:
             done
           done
 
+  # builds both binaries with the release toolchain: GCC 14 in the image release.yaml builds the Linux binaries in
+  build-manylinux:
+    runs-on: ubuntu-22.04
+    container: quay.io/pypa/manylinux_2_28_x86_64@sha256:20b14c7172d4a8bb3f24aeb822d14a3b1f8c1868382a4be73f4db74c3df6b2c3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - run: |
+          dnf install -y nasm ninja-build openssl-devel
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          gcc --version | head -n 1
+      - uses: ./.github/actions/rust-build-setup
+      - name: Build rclip as releases do, unstripped
+        run: |
+          CARGO_PROFILE_RELEASE_STRIP=false cargo build --release --locked
+          mkdir out && cp target/release/rclip out/rclip-cpu-symbols
+      - uses: actions/checkout@v6
+        with:
+          ref: feat/webgpu-indexing
+          path: pr
+          submodules: true
+      - uses: actions/cache/restore@v6
+        id: webgpu
+        with:
+          path: ~/onnxruntime-webgpu
+          key: onnxruntime-webgpu-pr-manylinux_2_28_x86_64-${{ hashFiles('pr/scripts/build_onnxruntime.sh', 'pr/scripts/fetch_onnxruntime_source.py') }}
+      - if: steps.webgpu.outputs.cache-hit != 'true'
+        run: bash pr/scripts/build_onnxruntime.sh ~/onnxruntime-webgpu
+      - if: steps.webgpu.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/onnxruntime-webgpu
+          key: ${{ steps.webgpu.outputs.cache-primary-key }}
+      - name: Build the pull request's rclip, unstripped
+        run: |
+          (cd pr && ORT_LIB_LOCATION=$HOME/onnxruntime-webgpu CARGO_PROFILE_RELEASE_STRIP=false cargo build --release --locked --features webgpu)
+          cp pr/target/release/rclip out/rclip-webgpu-symbols
+      - uses: actions/upload-artifact@v7
+        with:
+          name: manylinux-binaries
+          path: out/
+
+  measure-manylinux:
+    needs: build-manylinux
+    runs-on: ubuntu-22.04
+    env:
+      RCLIP_DATADIR: ${{ runner.temp }}/rclip-data
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: hyperfine
+      - uses: actions/download-artifact@v8
+        with:
+          name: manylinux-binaries
+      - name: Compare sizes and static constructors
+        run: |
+          for name in cpu webgpu; do
+            chmod +x "rclip-$name-symbols"
+            strip -o "rclip-$name" "rclip-$name-symbols"
+            echo "rclip-$name: $(stat -c %s "rclip-$name") bytes, $(gzip -9c "rclip-$name" | wc -c) gzipped"
+            ldd "rclip-$name"
+            python -I .github/static-dawn/init_array.py "rclip-$name-symbols" > "constructors-$name.txt"
+            sed -n 1p "constructors-$name.txt"
+            LD_DEBUG=statistics "./rclip-$name" --version 2>&1 | grep -E 'number of relative relocations|total startup'
+          done
+          echo "== static constructors only in rclip-webgpu, by name"
+          comm -13 <(tail -n +2 constructors-cpu.txt | sort) <(tail -n +2 constructors-webgpu.txt | sort) | sed -n 1,300p
+      - name: Compare starting and searching, alternating which binary goes first
+        run: |
+          python -I .github/static-dawn/measure.py images images 50
+          cd images
+          ../rclip-cpu --index-only
+          for round in 1 2 3 4 5 6 7 8 9 10; do
+            if [ $((round % 2)) = 1 ]; then order="cpu webgpu"; else order="webgpu cpu"; fi
+            commands=()
+            for name in $order; do commands+=("../rclip-$name --version"); done
+            hyperfine -N --warmup 10 --runs 100 --style basic "${commands[@]}" | grep -E 'Benchmark|Time'
+          done
+          for round in 1 2 3; do
+            hyperfine -N --warmup 3 --runs 30 --style basic "../rclip-cpu -n cat" "../rclip-webgpu -n cat" | grep -E 'Benchmark|Time'
+          done
+      - name: Count page faults
+        run: |
+          sudo apt-get install -y --no-install-recommends "linux-tools-$(uname -r)" linux-tools-common
+          sudo sysctl -w kernel.perf_event_paranoid=-1
+          cd images
+          for name in cpu webgpu; do
+            echo "== rclip-$name --version"
+            perf stat -r 300 -e task-clock,page-faults "../rclip-$name" --version 2>&1 > /dev/null | grep -E 'task-clock|page-faults|elapsed'
+            echo "== rclip-$name -n cat"
+            perf stat -r 60 -e task-clock,page-faults "../rclip-$name" -n cat 2>&1 > /dev/null | grep -E 'task-clock|page-faults|elapsed'
+          done
