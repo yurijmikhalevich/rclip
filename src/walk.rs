@@ -18,9 +18,9 @@ mod macos;
 #[cfg(target_os = "macos")]
 use macos::list_dir;
 
-/// Gitignore patterns of what rclip skips unless a `!` pattern re-includes it. Hidden files are mostly OS metadata,
-/// and recycle bins, NAS snapshots, and Lightroom catalogs' Smart Previews hold copies of photos, which would show up as
-/// duplicate results.
+/// Gitignore patterns of what rclip skips unless a `!` pattern re-includes it. Hidden files are mostly OS metadata.
+/// Recycle bins, NAS snapshots, and Nextcloud's previews hold copies of photos, which would show up as duplicate
+/// results, and photo libraries, whose originals are browsed in their apps, are full of such previews.
 pub const DEFAULT_EXCLUDES: &[&str] = &[
   ".*",
   "@eaDir/",
@@ -32,6 +32,9 @@ pub const DEFAULT_EXCLUDES: &[&str] = &[
   "@Recycle/",
   "@Recently-Snapshot/",
   "*.lrdata/",
+  "*.lrlibrary/",
+  "*.photoslibrary/",
+  "appdata_*/",
 ];
 
 #[derive(Clone, Debug)]
@@ -496,6 +499,9 @@ mod tests {
       "x/@Recycle/k.jpg",
       "@Recently-Snapshot/l.jpg",
       "Lightroom/Catalog Smart Previews.lrdata/0/0A1B/m.dng",
+      "Lightroom Library.lrlibrary/1a2b/proxies/n.dng",
+      "Photos Library.photoslibrary/resources/derivatives/0/o.jpeg",
+      "nextcloud/appdata_oc1a2b3c/preview/1/2/p.jpg",
       "x/not-image.txt",
     ] {
       touch(root.path(), path);
