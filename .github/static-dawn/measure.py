@@ -4,7 +4,6 @@
 import ctypes
 import os
 import random
-import shutil
 import statistics
 import struct
 import subprocess
@@ -65,13 +64,13 @@ images = os.path.join(work, "indexed")
 write_images(images, 20)
 # downloads the model and indexes the folder that searches run in
 run([binaries["cpu"], "--index-only"], images)
-write_images(os.path.join(work, "template"), 200)
 
 results = {}
 for round_ in range(5):
   for name in list(binaries) if round_ % 2 == 0 else reversed(binaries):
+    # new random images, since rclip reuses the embeddings of images it has indexed before
     fresh = os.path.join(work, f"{round_}-{name}")
-    shutil.copytree(os.path.join(work, "template"), fresh)
+    write_images(fresh, 200)
     for command, arguments, cwd in [
       ("--version", ["--version"], images),
       ("-n cat (search)", ["-n", "cat"], images),

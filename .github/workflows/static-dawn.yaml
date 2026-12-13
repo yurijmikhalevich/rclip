@@ -43,48 +43,32 @@ jobs:
           echo "EXE=$exe" >> "$GITHUB_ENV"
           cargo build --release --locked
           cp "target/release/rclip$exe" "rclip-cpu$exe"
+      # the pull request that adds --gpu, built as its CI builds it
+      - uses: actions/checkout@v6
+        with:
+          ref: feat/webgpu-indexing
+          path: pr
+          submodules: true
       - uses: actions/cache/restore@v6
         id: webgpu
         with:
           path: ~/onnxruntime-webgpu
-          key: onnxruntime-webgpu-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build_onnxruntime.sh', 'scripts/fetch_onnxruntime_source.py', '.github/workflows/static-dawn.yaml') }}
-      - name: Build ONNX Runtime with WebGPU and Dawn linked in
+          key: onnxruntime-webgpu-pr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pr/scripts/build_onnxruntime.sh', 'pr/scripts/fetch_onnxruntime_source.py') }}
+      - name: Build ONNX Runtime with WebGPU as the pull request does
         if: steps.webgpu.outputs.cache-hit != 'true'
-        run: |
-          flags="-Donnxruntime_USE_WEBGPU=ON"
-          if [ "$RUNNER_OS" = Linux ]; then
-            # only Dawn's Vulkan backend; GCC 11 warns about a parameter ONNX Runtime's WebGPU code doesn't use
-            flags="$flags -DDAWN_USE_X11=OFF -DDAWN_USE_WAYLAND=OFF -DDAWN_ENABLE_OPENGLES=OFF -DDAWN_ENABLE_DESKTOP_GL=OFF -DCMAKE_CXX_FLAGS=-Wno-error=unused-parameter"
-          fi
-          # also keeps the DLLs the build makes, such as DXC's, to see which ones the GPU would need next to rclip
-          sed -e "s|-Donnxruntime_CLIENT_PACKAGE_BUILD=ON|& $flags|" -e "s|-name '\*.lib' \\\\)|-name '*.lib' -o -name '*.dll' \\\\)|" \
-            scripts/build_onnxruntime.sh > scripts/build_onnxruntime_webgpu.sh
-          grep -q USE_WEBGPU scripts/build_onnxruntime_webgpu.sh
-          grep -q "name '\*.dll'" scripts/build_onnxruntime_webgpu.sh
-          bash scripts/build_onnxruntime_webgpu.sh ~/onnxruntime-webgpu
+        run: bash pr/scripts/build_onnxruntime.sh ~/onnxruntime-webgpu
       # saved right away, so that a later step failing doesn't cost another long build
       - if: steps.webgpu.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ~/onnxruntime-webgpu
           key: ${{ steps.webgpu.outputs.cache-primary-key }}
-      - name: Build rclip with WebGPU
+      - name: Build the pull request's rclip
         run: |
           output=~/onnxruntime-webgpu
-          echo "DLLs the WebGPU build made:"
-          find "$output" -name '*.dll' -exec ls -l {} + || true
-          # Dawn's logging and sleeping moved to libraries that ort 2.0.0-rc.15 doesn't link
-          flags=""
-          for library in dawn_shared_utils dawn_system_utils; do
-            path=$(find "$output" \( -name "lib$library.a" -o -name "$library.lib" \) | head -n 1)
-            test -n "$path"
-            [ "$RUNNER_OS" = Windows ] && path=$(cygpath -w "$path")
-            flags="$flags -C link-arg=$path"
-          done
           [ "$RUNNER_OS" = Windows ] && output=$(cygpath -w "$output")
-          ORT_LIB_LOCATION="$output" CARGO_TARGET_DIR=target-webgpu RUSTFLAGS="${RUSTFLAGS:-} $flags" \
-            cargo build --release --features ort/webgpu
-          cp "target-webgpu/release/rclip$EXE" "rclip-webgpu$EXE"
+          (cd pr && ORT_LIB_LOCATION="$output" cargo build --release --locked --features webgpu)
+          cp "pr/target/release/rclip$EXE" "rclip-webgpu$EXE"
       - name: Compare sizes and linked libraries
         run: |
           for binary in "rclip-cpu$EXE" "rclip-webgpu$EXE"; do
@@ -97,6 +81,13 @@ jobs:
           done
           echo "WebGPU provider in rclip-webgpu: $(grep -c -a WebGpuExecutionProvider "rclip-webgpu$EXE") matches"
           echo "Dawn in rclip-webgpu: $(grep -c -a 'dawn::native' "rclip-webgpu$EXE") matches"
+          if [ "$RUNNER_OS" = Linux ]; then
+            for binary in rclip-cpu rclip-webgpu; do
+              echo "$binary: dynamic linker statistics"
+              LD_DEBUG=statistics "./$binary" --version 2>&1 | grep -E 'relocation|total startup'
+              echo "$binary: $(readelf -r "$binary" | grep -c R_X86_64) relocations, $(readelf -SW "$binary" | grep -E 'init_array' )"
+            done
+          fi
       - name: Compare peak memory and indexing time
         run: python -I .github/static-dawn/measure.py "rclip-cpu$EXE" "rclip-webgpu$EXE"
       - name: Compare starting and searching, alternating which binary goes first
