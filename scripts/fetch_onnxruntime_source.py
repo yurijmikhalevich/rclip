@@ -6,9 +6,9 @@ v1.31.0 tag (revision 402979ac1bef89dcd55add41eaa7277c407599eb, archived on 2026
 import hashlib
 import json
 import os
-import stat
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.request
 
@@ -21,22 +21,13 @@ def blob(data: bytes) -> bytes:
   return hashlib.sha1(b"blob %d\0" % len(data) + data).digest()
 
 
-def tree(path: str) -> bytes:
-  entries = []
-  for name in os.listdir(path):
-    full = os.path.join(path, name)
-    info = os.lstat(full)
-    if stat.S_ISLNK(info.st_mode):
-      mode, digest = b"120000", blob(os.readlink(full).encode())
-    elif stat.S_ISDIR(info.st_mode):
-      mode, digest = b"40000", tree(full)
-    else:
-      mode = b"100755" if info.st_mode & 0o111 else b"100644"
-      with open(full, "rb") as file:
-        digest = blob(file.read())
+def tree(entries: dict) -> bytes:
+  rows = []
+  for name, entry in entries.items():
+    mode, digest = (b"40000", tree(entry)) if isinstance(entry, dict) else entry
     # git sorts directories as if their names ended with a slash
-    entries.append((name.encode() + (b"/" if mode == b"40000" else b""), mode, name.encode(), digest))
-  body = b"".join(mode + b" " + name + b"\0" + digest for _, mode, name, digest in sorted(entries))
+    rows.append((name.encode() + (b"/" if mode == b"40000" else b""), mode, name.encode(), digest))
+  body = b"".join(mode + b" " + name + b"\0" + digest for _, mode, name, digest in sorted(rows))
   return hashlib.sha1(b"tree %d\0" % len(body) + body).digest()
 
 
@@ -60,7 +51,29 @@ for _ in range(5):
   time.sleep(15)
 else:
   sys.exit("couldn't download the ONNX Runtime sources")
-subprocess.run(["tar", "xzf", archive, "-C", destination, "--strip-components=1"], check=True)
-actual = tree(destination).hex()
-assert actual == TREE_HASH, f"the sources hash to {actual}, expected {TREE_HASH}"
+# The sources are verified in the archive rather than on disk, where Windows keeps neither executable bits nor,
+# without the privilege to create them, symbolic links.
+with tarfile.open(archive) as source:
+  members, root = [], {}
+  for member in source:
+    # the archive's top folder is named after the archived directory's SWHID, which isn't a valid name on Windows
+    member.name = member.name.partition("/")[2].rstrip("/")
+    if not member.name:
+      continue
+    *folders, name = member.name.split("/")
+    entries = root
+    for folder in folders:
+      entries = entries.setdefault(folder, {})
+    if member.isdir():
+      entries.setdefault(name, {})
+    elif member.issym():
+      entries[name] = (b"120000", blob(member.linkname.encode()))
+    elif member.isfile():
+      entries[name] = (b"100755" if member.mode & 0o111 else b"100644", blob(source.extractfile(member).read()))
+    else:
+      sys.exit(f"unexpected entry in the ONNX Runtime sources: {member.name}")
+    members.append(member)
+  actual = tree(root).hex()
+  assert actual == TREE_HASH, f"the sources hash to {actual}, expected {TREE_HASH}"
+  source.extractall(destination, members)
 print("verified the ONNX Runtime sources:", actual)
