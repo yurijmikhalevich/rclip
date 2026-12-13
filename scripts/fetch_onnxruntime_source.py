@@ -73,6 +73,8 @@ with tarfile.open(archive) as source:
     else:
       sys.exit(f"unexpected entry in the ONNX Runtime sources: {member.name}")
     members.append(member)
+  # the hash covers one entry per path, but extraction writes them all
+  assert len({member.name for member in members}) == len(members), "the ONNX Runtime sources repeat a path"
   actual = tree(root).hex()
   assert actual == TREE_HASH, f"the sources hash to {actual}, expected {TREE_HASH}"
   source.extractall(destination, members)
