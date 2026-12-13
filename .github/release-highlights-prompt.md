@@ -8,7 +8,7 @@ Below are the release's pull requests: each one's title and the "How does this P
 - List every breaking change, each in one short sentence under 20 words that says what changed and, when users must act, what to do instead. Leave the details to the pull requests.
 - Write at most 6 other highlights, ordered from most to least important to users. When more changes stand out, leave out the less important ones rather than joining them in one bullet. Write fewer when fewer changes stand out, and none when no change is notable for users.
 - Cover only what users notice: new features, speedups, fixes, and changes in behavior, installation, or supported platforms. Leave out changes to tests, CI, internal code, documentation, and the repository.
-- Give each bullet one change. Cover a change that spans several pull requests in one bullet, but never join unrelated changes.
+- Give each bullet one change, and cite each pull request in only one bullet. Cover a change that spans several pull requests in one bullet, such as a fix that a later pull request extends to more cases, but never join unrelated changes.
 - Lead with what users get, in plain words they know: "older CPUs", not the instruction set they lack.
 - Don't say how rclip is built or packaged: name no languages, libraries, or runtimes it uses or no longer uses, such as Python or PyTorch, even when the pull requests do, and make no claims such as "a single binary", which can change. Say only what users get from the change, such as a smaller download.
 - Keep each bullet to one short sentence, ideally under 15 words, in the present tense. Leave out implementation details, and use a number only when it's what users care about most.
