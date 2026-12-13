@@ -89,7 +89,9 @@ fn run(context: &Context, requests: &Receiver<(u64, Request, Arc<AtomicBool>)>, 
       if cancel.load(Ordering::Relaxed) {
         continue;
       }
-      if let (Request::Search(_), Some(loading)) = (&request, loading.take()) {
+      if matches!(request, Request::Search(_))
+        && let Some(loading) = loading.take()
+      {
         loading.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
       }
       let outcome = handle(context, &request, &cancel);
