@@ -87,17 +87,18 @@ git checkout -b "$PR_BRANCH"
 cp ../rclip.rb Formula/rclip.rb
 git commit -am "$PR_TITLE"
 git push origin "$PR_BRANCH"
-gh pr create --title "$PR_TITLE" --body "Automated commit updating **rclip** formula to $VERSION" --base main --head "$PR_BRANCH"
+PR_URL=$(gh pr create --title "$PR_TITLE" --body "Automated commit updating **rclip** formula to $VERSION" --base main --head "$PR_BRANCH")
 # it takes a few seconds for GHA to start checks on the PR
 sleep 20
 gh pr checks "$PR_BRANCH" --watch --fail-fast
-gh pr edit "$PR_BRANCH" --add-label pr-pull
-# it takes a few seconds for GHA to start checks on the PR
-sleep 20
-gh pr checks "$PR_BRANCH" --watch --fail-fast
+# the tap's publish workflow pulls the PR's bottles into main and closes it; pinning the head commit makes it
+# publish only what the checks above tested
+RUN_URL=$(gh workflow run publish.yml -f pull_request="${PR_URL##*/}" -f head_sha="$(git rev-parse HEAD)" |
+  grep -o 'https://[^ ]*/actions/runs/[0-9]*')
+gh run watch "${RUN_URL##*/}" --exit-status
 
 # assert that PR_STATE was closed as it should
-PR_STATE=$(gh pr view "$PR_BRANCH" --json state -q .state)
+PR_STATE=$(gh pr view "$PR_URL" --json state -q .state)
 if [ "$PR_STATE" != "CLOSED" ]; then
   echo "PR \"$PR_TITLE\" is not closed"
   exit 1
