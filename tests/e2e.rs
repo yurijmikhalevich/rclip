@@ -506,6 +506,19 @@ fn index_only_indexes_without_searching() {
   assert!(!results(&output).is_empty(), "{output}");
 }
 
+/// CI runs it on Mesa's lavapipe on Linux and on WARP on Windows, which emulate a GPU on the CPU.
+#[cfg(feature = "webgpu")]
+#[test]
+#[ignore = "needs a GPU"]
+fn gpu_indexes_like_the_cpu() {
+  let run = Run::new();
+  let (success, output) = run.output(&images(), &["--index-only", "--gpu"]);
+  assert!(success, "{output}");
+  let (success, output) = run.output(&images(), &["kitty", "--no-indexing"]);
+  assert!(success, "{output}");
+  assert_matches_snapshot(&output, "test_search");
+}
+
 #[test]
 fn interactive_rejects_unsupported_terminal_in_non_tty() {
   let run = Run::new();

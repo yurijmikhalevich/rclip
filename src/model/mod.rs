@@ -102,10 +102,14 @@ impl Model {
   }
 
   /// The encoder is owned by the caller, so its resources are released as soon as indexing finishes.
-  pub fn index_encoder(&self) -> Result<IndexEncoder> {
+  pub fn index_encoder(&self, #[cfg(feature = "webgpu")] gpu: bool) -> Result<IndexEncoder> {
     #[cfg(target_os = "macos")]
     if download::use_coreml_for_visual_index() {
       return Ok(IndexEncoder::CoreMl(coreml::CoreMlModel::load(&self.files.visual_coreml())?));
+    }
+    #[cfg(feature = "webgpu")]
+    if gpu {
+      return Ok(IndexEncoder::Onnx(OnnxModel::load_on_gpu(&self.files.visual())?));
     }
     Ok(IndexEncoder::Onnx(OnnxModel::load(&self.files.visual())?))
   }

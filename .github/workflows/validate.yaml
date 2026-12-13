@@ -37,21 +37,32 @@ jobs:
         with:
           submodules: true
       - uses: ./.github/actions/rust-build-setup
-      - run: cargo clippy --release --locked --all-targets -- -D warnings
+      - run: cargo clippy --release --locked --all-targets ${{ env.FEATURES }} -- -D warnings
       # The end-to-end tests download the model; caching it avoids Hugging Face's anonymous per-IP
       # rate limit, which is shared with other GitHub-hosted runners.
       - uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/rclip-test-data
           key: rclip-test-data-${{ runner.os }}-${{ hashFiles('src/model/download.rs') }}
-      - run: cargo test --release --locked --no-fail-fast
+      - run: cargo test --release --locked --no-fail-fast ${{ env.FEATURES }}
         env:
           RCLIP_TEST_DATADIR: ${{ runner.temp }}/rclip-test-data
+      # Mesa's lavapipe and Windows' WARP emulate a GPU on the CPU, slowly, but they run the same WebGPU code
+      - name: Index on the GPU
+        if: runner.os != 'macOS'
+        shell: bash
+        env:
+          RCLIP_TEST_DATADIR: ${{ runner.temp }}/rclip-test-data
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
+          fi
+          cargo test --release --locked --test e2e ${{ env.FEATURES }} -- --ignored gpu_indexes_like_the_cpu
       - name: Decode HEIF images with the system's libheif
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          tests=$(cargo test --release --locked --lib --no-run --message-format=json | jq -r 'select(.profile.test) | .executable')
+          tests=$(cargo test --release --locked --lib --no-run --message-format=json ${{ env.FEATURES }} | jq -r 'select(.profile.test) | .executable')
           docker run --rm -v "$PWD:$PWD" -w "$PWD" ubuntu:24.04 bash -c \
             'apt-get update -qq && apt-get install -y -qq --no-install-recommends libheif1 > /dev/null && "$0" imaging::heif --include-ignored' \
             "$tests"
