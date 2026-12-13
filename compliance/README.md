@@ -1,7 +1,7 @@
 # Distribution compliance
 
-rclip is released as a single statically linked binary, so its distribution policy is checked on the
-sources it is built from:
+rclip is released as a single statically linked binary, next to `dxcompiler.dll` on Windows, so its
+distribution policy is checked on the sources they are built from:
 
 - `about.toml` lists the licences its crates may use.
 - `scripts/third_party_notices.sh` fails when a crate needs any other licence or when `Cargo.lock`
@@ -62,4 +62,8 @@ When `Cargo.lock`, the LibRaw submodule, or the ONNX Runtime version changes:
    the revisions Dawn's `DEPS` file pins for the Dawn version in ONNX Runtime's `cmake/deps.txt`
    (v20260916.214021 in ONNX Runtime 1.31.0): SPIRV-Headers 04fd3caa, Vulkan-Headers ee2ec5fd, and
    Vulkan-Utility-Libraries 930a38bc. Update them with ONNX Runtime.
+   On Windows, Dawn compiles shaders with DXC, which ONNX Runtime's build makes as `dxcompiler.dll`,
+   and uses DirectX-Headers. `dxc/` has their licences and DXC's SBOM entry at the commits Dawn's
+   `DEPS` file pins: DirectXShaderCompiler 397ffb22 and DirectX-Headers 980971e8. Update them with
+   ONNX Runtime too.
 5. Run `scripts/third_party_notices.sh > /dev/null`.

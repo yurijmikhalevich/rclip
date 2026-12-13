@@ -1,0 +1,13 @@
+{
+  "type": "library",
+  "name": "DirectXShaderCompiler",
+  "version": "397ffb2264b4650c97b2418ec9a0f07228719317",
+  "purl": "pkg:github/microsoft/DirectXShaderCompiler@397ffb2264b4650c97b2418ec9a0f07228719317",
+  "licenses": [
+    {
+      "license": {
+        "id": "NCSA"
+      }
+    }
+  ]
+}

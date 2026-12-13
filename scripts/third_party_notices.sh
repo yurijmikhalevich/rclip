@@ -62,3 +62,7 @@ section "ONNX Runtime $onnxruntime" "compliance/onnxruntime-$onnxruntime"/{LICEN
 if [[ $* != *apple* ]]; then
   section "Vulkan-Headers, Vulkan-Utility-Libraries, and SPIRV-Headers (compiled into Dawn)" compliance/dawn/*
 fi
+# On Windows, Dawn compiles shaders with Microsoft's DXC, shipped as dxcompiler.dll, and uses DirectX-Headers.
+if [[ $* == *windows* ]]; then
+  section "DirectXShaderCompiler (dxcompiler.dll) and DirectX-Headers" compliance/dxc/DirectX*
+fi
