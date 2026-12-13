@@ -101,8 +101,13 @@ impl Model {
   }
 
   pub fn text_features(&self, texts: &[&str]) -> Result<Vec<f32>> {
-    let tokens = self.tokenizer()?.tokenize(texts);
-    let mut features = self.textual()?.run(&[texts.len(), tokenizer::CONTEXT_LENGTH], tokens)?;
+    // The tokenizer loads while the textual model does, which takes much longer.
+    let (tokenizer, textual) = std::thread::scope(|scope| {
+      let textual = scope.spawn(|| self.textual());
+      (self.tokenizer(), textual.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+    });
+    let tokens = tokenizer?.tokenize(texts);
+    let mut features = textual?.run(&[texts.len(), tokenizer::CONTEXT_LENGTH], tokens)?;
     normalize_rows(&mut features);
     Ok(features)
   }
