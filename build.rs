@@ -19,19 +19,26 @@ fn main() {
   }
 }
 
-/// ort links the Dawn libraries of an ONNX Runtime built with WebGPU except its utilities, which the others need.
-/// Link arguments come after all the libraries, so the linker finds what those need in them.
+/// ort links the Dawn libraries of an ONNX Runtime built with WebGPU except its utilities, which the others need,
+/// and, in a Visual Studio build, Tint's, which compiles the shaders. Link arguments come after all the libraries, so
+/// the linker finds what those need in them.
 fn link_dawn_utils() {
   println!("cargo:rerun-if-env-changed=ORT_LIB_LOCATION");
   let onnxruntime = std::env::var("ORT_LIB_LOCATION").expect("the webgpu feature needs ORT_LIB_LOCATION");
-  let (prefix, extension) =
-    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") { ("", "lib") } else { ("lib", "a") };
-  for library in ["dawn_shared_utils", "dawn_system_utils"] {
-    let name = format!("{prefix}{library}.{extension}");
-    let path = find(&Path::new(&onnxruntime).join("_deps/dawn-build/src"), &name)
-      .unwrap_or_else(|| panic!("{name} is not in {onnxruntime}; build it with scripts/build_onnxruntime.sh"));
-    println!("cargo:rustc-link-arg={}", path.display());
+  let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+  let (prefix, extension) = if msvc { ("", ".lib") } else { ("lib", ".a") };
+  let mut libraries = Vec::new();
+  files(&Path::new(&onnxruntime).join("_deps/dawn-build/src"), &mut libraries);
+  let mut linked = 0;
+  for library in libraries {
+    let name = library.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    let Some(stem) = name.strip_prefix(prefix).and_then(|name| name.strip_suffix(extension)) else { continue };
+    if ["dawn_shared_utils", "dawn_system_utils"].contains(&stem) || (msvc && stem.starts_with("tint_")) {
+      println!("cargo:rustc-link-arg={}", library.display());
+      linked += 1;
+    }
   }
+  assert!(linked >= 2, "Dawn's libraries are not in {onnxruntime}; build it with scripts/build_onnxruntime.sh");
 }
 
 /// Links the system's thread-safe LibRaw and builds rclip's shim against its headers.
@@ -50,11 +57,11 @@ fn link_system_libraw() {
   cc::Build::new().cpp(true).includes(&libraw.include_paths).file("src/imaging/raw_params.cpp").compile("raw_params");
 }
 
-fn find(directory: &Path, name: &str) -> Option<std::path::PathBuf> {
-  std::fs::read_dir(directory).ok()?.flatten().find_map(|entry| {
+fn files(directory: &Path, found: &mut Vec<std::path::PathBuf>) {
+  for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
     let path = entry.path();
-    if path.is_dir() { find(&path, name) } else { (entry.file_name() == name).then_some(path) }
-  })
+    if path.is_dir() { files(&path, found) } else { found.push(path) }
+  }
 }
 
 /// Builds LibRaw with lossy (JPEG) and deflate DNG support.
