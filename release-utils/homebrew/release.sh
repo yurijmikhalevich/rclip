@@ -26,35 +26,33 @@ for target in aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linu
   curl -fsSL -O "$RELEASE_URL/rclip-$target.tar.gz"
 done
 
-# Prints the URL and the checksum of the release archive for a platform.
-function archive() {
-  local name="rclip-$1.tar.gz"
-  echo "url \"$RELEASE_URL/$name\""
-  echo "      sha256 \"$(shasum -a 256 "$name" | cut -d " " -f 1)\""
+function checksum() {
+  shasum -a 256 "rclip-$1.tar.gz" | cut -d " " -f 1
 }
 
+# The macOS archive is the formula's top-level URL: formulae must have a URL on every platform, Intel Macs
+# included, and `on_macos` can't hold one. Linux overrides it.
 cat > rclip.rb <<FORMULA
 class Rclip < Formula
   desc "Semantic photo search for the command-line"
   homepage "https://github.com/yurijmikhalevich/rclip"
-  version "$VERSION"
+  url "$RELEASE_URL/rclip-aarch64-apple-darwin.tar.gz"
+  sha256 "$(checksum aarch64-apple-darwin)"
   license "MIT"
 
   on_macos do
     depends_on arch: :arm64
-
-    on_arm do
-      $(archive aarch64-apple-darwin)
-    end
   end
 
   on_linux do
     on_intel do
-      $(archive x86_64-unknown-linux-gnu)
+      url "$RELEASE_URL/rclip-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "$(checksum x86_64-unknown-linux-gnu)"
     end
 
     on_arm do
-      $(archive aarch64-unknown-linux-gnu)
+      url "$RELEASE_URL/rclip-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "$(checksum aarch64-unknown-linux-gnu)"
     end
   end
 
