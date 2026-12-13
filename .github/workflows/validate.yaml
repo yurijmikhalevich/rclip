@@ -68,6 +68,42 @@ jobs:
           cd "$RUNNER_TEMP/old-cpu"
           qemu-x86_64 -cpu Opteron_G1 "$GITHUB_WORKSPACE/target/release/rclip" cat | tee /dev/stderr | sed -n 2p | grep -F cat.jpg
 
+  # Packagers such as Homebrew and Nixpkgs link the ONNX Runtime and LibRaw they ship, so this links Homebrew's.
+  system-libs:
+    if: github.event_name != 'pull_request' || (github.base_ref == 'main' && !github.event.pull_request.draft)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      # without submodules, so the build can't fall back to the bundled LibRaw
+      - uses: actions/checkout@v6
+      - name: Install ONNX Runtime and LibRaw with Homebrew
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+            echo "PKG_CONFIG_PATH=$HOMEBREW_PREFIX/lib/pkgconfig" >> "$GITHUB_ENV"
+            echo "LD_LIBRARY_PATH=$HOMEBREW_PREFIX/lib" >> "$GITHUB_ENV"
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends nasm
+          fi
+          brew install onnxruntime libraw pkgconf
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/rclip-test-data
+          key: rclip-test-data-${{ runner.os }}-${{ hashFiles('src/model/download.rs') }}
+      - run: cargo clippy --release --locked --all-targets --no-default-features --features system-libs -- -D warnings
+      - run: cargo test --release --locked --no-fail-fast --no-default-features --features system-libs
+        env:
+          RCLIP_TEST_DATADIR: ${{ runner.temp }}/rclip-test-data
+      - name: Check that rclip links the system's libraries
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then ldd target/release/rclip; else otool -L target/release/rclip; fi | tee linkage.txt
+          grep -q onnxruntime linkage.txt
+          grep -q raw_r linkage.txt
+
   # A release tag can restore only main's caches, so this builds ONNX Runtime where the release builds it.
   onnxruntime:
     if: github.event_name == 'push'
