@@ -30,30 +30,49 @@ rclip "an orange cat"
 
 ### Linux
 
+#### Standalone binary
+
+Runs on any distribution with glibc 2.28 or newer, such as Ubuntu 20.04, Debian 11, RHEL 8,
+Fedora 29, and later:
+
+```bash
+curl -fsSL https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-$(uname -m)-unknown-linux-gnu.tar.gz | tar xz
+sudo mv rclip-*-unknown-linux-gnu/rclip /usr/local/bin/
+```
+
+Run the same commands to update it.
+
+#### Snap
+
+Updates automatically:
+
 ```bash
 sudo snap install rclip
 ```
 
+The snap can only search non-hidden folders in your home directory and, after
+`sudo snap connect rclip:removable-media`, drives mounted under `/media`, `/run/media`, and `/mnt`.
+
 <details>
-  <summary>Alternative options (AppImage and <code>pip</code>)</summary>
+  <summary>Moving the index from the snap to the standalone binary</summary>
 
-  If your distribution doesn't support [snap](https://snapcraft.io/rclip):
-
-  #### AppImage (self-contained x86_64 executable)
-
-  1. Download the AppImage from the [latest release](https://github.com/yurijmikhalevich/rclip/releases/latest).
-
-  2. Install it:
+  The snap keeps its own index. If you've already searched with the snap since it updated to
+  rclip 5, it has rebuilt its index for rclip 5, and you can keep it: copy it before you run the
+  standalone binary for the first time and before you remove the snap. Otherwise, there's nothing to
+  keep, since rclip 5 rebuilds older indexes anyway. This keeps the snap if the copy fails:
 
   ```bash
-  chmod +x <downloaded AppImage filename>
-  sudo mv <downloaded AppImage filename> /usr/local/bin/rclip
+  [ ! -e ~/.local/share/rclip ] && mkdir -p ~/.local/share &&
+    rm -rf ~/.local/share/rclip.partial && cp -r ~/snap/rclip/common/rclip ~/.local/share/rclip.partial &&
+    mv ~/.local/share/rclip.partial ~/.local/share/rclip && sudo snap remove rclip
   ```
+</details>
 
-  #### Using <code>pip</code>
+<details>
+  <summary>Alternative option (PyPI)</summary>
 
   ```bash
-  pip install --extra-index-url https://download.pytorch.org/whl/cpu rclip
+  pipx install rclip  # or: uv tool install rclip
   ```
 </details>
 
@@ -66,22 +85,42 @@ brew install yurijmikhalevich/tap/rclip
 **Note:** only Apple Silicon (arm64) Macs are supported.
 
 <details>
-  <summary>Alternative option (<code>pip</code>)</summary>
+  <summary>Alternative options (PyPI and standalone binary)</summary>
+
+  **PyPI**
 
   ```bash
-  pip install rclip
+  pipx install rclip  # or: uv tool install rclip
+  ```
+
+  **Standalone binary**
+
+  ```bash
+  curl -fsSL https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-aarch64-apple-darwin.tar.gz | tar xz
+  sudo mkdir -p /usr/local/bin
+  sudo mv rclip-aarch64-apple-darwin/rclip /usr/local/bin/
   ```
 </details>
 
 ### Windows
 
-Download and run the `*.msi` installer from the [latest release](https://github.com/yurijmikhalevich/rclip/releases/latest).
+Download and run the installer for [x64](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-x64.msi) or [ARM](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-arm64.msi).
+
+**Note:** Windows 10 or newer is required.
 
 <details>
-  <summary>Alternative option (<code>pip</code>)</summary>
+  <summary>Alternative options (portable and PyPI)</summary>
+
+  **Portable**
+
+  Extract [rclip-x86_64-pc-windows-msvc.zip](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-x86_64-pc-windows-msvc.zip)
+  (x64) or [rclip-aarch64-pc-windows-msvc.zip](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-aarch64-pc-windows-msvc.zip)
+  (ARM) and add the extracted folder to your `PATH`.
+
+  **PyPI**
 
   ```bash
-  pip install rclip
+  pipx install rclip  # or: uv tool install rclip
   ```
 </details>
 
@@ -95,7 +134,7 @@ cd photos && rclip "search query"
 
 <img alt="rclip usage demo" src="https://raw.githubusercontent.com/yurijmikhalevich/rclip/main/resources/rclip-usage.gif" width="640px" />
 
-The first run in a directory indexes its images. How long it takes depends on their number and your CPU: 7 minutes for 50,000 images and 3 hours for 1.28 million on an M1 Max MacBook, or 15 hours for 84,725 photos on a NAS with an Intel Celeron J3455. Later runs only index added or changed images and drop deleted ones; if nothing changed, pass `--no-indexing` (`-n`) to skip the check. To index new images ahead of time, e.g. from a nightly cron job, run `cd photos && rclip --index-only`.
+The first run in a directory indexes its images. How long it takes depends on the number of images and your hardware: 7 minutes for 50,000 images and 3 hours for 1.28 million on an M1 Max MacBook, or 15 hours for 84,725 photos on a NAS with an Intel Celeron J3455. Later runs only index added or changed images and drop deleted ones; if nothing changed, pass `--no-indexing` (`-n`) to skip the check. To index new images ahead of time, e.g. from a nightly cron job, run `cd photos && rclip --index-only`.
 
 Video demo: https://www.youtube.com/watch?v=tAJHXOkHidw.
 
@@ -236,7 +275,7 @@ The output modes `--interactive`/`--force-interactive`, `--preview`/`--force-pre
 
 **rclip** always indexes the following image formats: `jpg`, `jpeg`, `png`, `webp`, `tiff`, `tif`, `bmp`, `gif`, `jp2`, `jxl`, `pnm`, `pbm`, `pgm`, and `ppm`.
 
-HEIC is supported on macOS (Image I/O) and Windows (WIC) when an HEIF/HEVC codec is installed; rclip doesn't bundle one. HEIC isn't available on Linux yet.
+**rclip** decodes HEIC with the system's codec when one is available; it doesn't bundle one. The snap can't use the system's codec, so it skips HEIC images.
 
 It also indexes RAW formats: `3fr`, `arw`, `cr2`, `cr3`, `dng`, `erf`, `iiq`, `mos`, `mrw`, `nef`, `nrw`, `orf`, `pef`, `raf`, `rw2`, and `srw`. A RAW file is skipped if an image with the same name, such as the JPEG a camera saves next to it, sits in the same directory, so the shot doesn't show up twice. To index the RAW files instead, exclude the other images, e.g. `--exclude '*.jpg'`; to skip RAW files, exclude them, e.g. `--exclude '*.cr2'`.
 
