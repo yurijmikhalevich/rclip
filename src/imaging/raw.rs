@@ -185,8 +185,17 @@ mod tests {
   fn turns_the_preview_by_the_orientation_of_the_tiff_image_holding_it() {
     // A 448x256 JPEG preview, red on the left and blue on the right, which the DNG's Orientation tag turns 90° clockwise
     // while the preview's own EXIF says it is upright.
-    let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/src/imaging/testdata/rotated_preview.dng")).unwrap();
-    let image = decode(&data, None, None).unwrap();
+    assert_turned_upright(concat!(env!("CARGO_MANIFEST_DIR"), "/src/imaging/testdata/rotated_preview.dng"));
+  }
+
+  #[test]
+  fn turns_the_preview_by_its_own_exif_when_the_tiff_image_holding_it_is_upright() {
+    // The same preview, with the turn in its own EXIF and the DNG's Orientation tag saying it is upright.
+    assert_turned_upright(concat!(env!("CARGO_MANIFEST_DIR"), "/src/imaging/testdata/rotated_preview_exif.dng"));
+  }
+
+  fn assert_turned_upright(path: &str) {
+    let image = decode(&std::fs::read(path).unwrap(), None, None).unwrap();
     assert_eq!((image.width, image.height), (256, 448));
     let pixel = |y: u32| &image.pixels[(y * image.width * 3) as usize..][..3];
     assert!(pixel(0)[0] > 250 && pixel(0)[2] < 5, "red is at the top");
