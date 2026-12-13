@@ -20,9 +20,8 @@ pub type FeatureVector = Vec<f64>;
 
 pub struct Model {
   files: ModelFiles,
-  textual: OnceLock<OnnxModel>,
+  textual: OnceLock<(Tokenizer, OnnxModel)>,
   visual: OnceLock<OnnxModel>,
-  tokenizer: OnceLock<Tokenizer>,
 }
 
 pub enum IndexEncoder {
@@ -60,18 +59,18 @@ pub enum QueryError {
 
 impl Model {
   pub fn new(files: ModelFiles) -> Self {
-    Model { files, textual: OnceLock::new(), visual: OnceLock::new(), tokenizer: OnceLock::new() }
+    Model { files, textual: OnceLock::new(), visual: OnceLock::new() }
   }
 
-  fn textual(&self) -> Result<&OnnxModel> {
+  fn textual(&self) -> Result<&(Tokenizer, OnnxModel)> {
     if self.textual.get().is_none() {
-      // Text queries need the tokenizer too, so it loads meanwhile; the model takes much longer.
-      let model = std::thread::scope(|scope| {
-        let tokenizer = scope.spawn(|| self.tokenizer().map(drop));
+      // The tokenizer loads while the model does, which takes much longer.
+      let (tokenizer, model) = std::thread::scope(|scope| {
+        let tokenizer = scope.spawn(|| Tokenizer::from_file(&self.files.tokenizer_vocab()));
         let model = OnnxModel::load(&self.files.textual());
-        tokenizer.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)).and(model)
-      })?;
-      let _ = self.textual.set(model);
+        (tokenizer.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), model)
+      });
+      let _ = self.textual.set((tokenizer?, model?));
     }
     Ok(self.textual.get().expect("the textual model was just loaded"))
   }
@@ -83,16 +82,8 @@ impl Model {
     Ok(self.visual.get().expect("the visual model was just loaded"))
   }
 
-  fn tokenizer(&self) -> Result<&Tokenizer> {
-    if self.tokenizer.get().is_none() {
-      let _ = self.tokenizer.set(Tokenizer::from_file(&self.files.tokenizer_vocab())?);
-    }
-    Ok(self.tokenizer.get().expect("the tokenizer was just loaded"))
-  }
-
   /// Loads what text queries need, ahead of the first one.
   pub fn load_text(&self) -> Result<()> {
-    self.tokenizer()?;
     self.textual()?;
     Ok(())
   }
@@ -107,8 +98,8 @@ impl Model {
   }
 
   pub fn text_features(&self, texts: &[&str]) -> Result<Vec<f32>> {
-    let textual = self.textual()?;
-    let tokens = self.tokenizer()?.tokenize(texts);
+    let (tokenizer, textual) = self.textual()?;
+    let tokens = tokenizer.tokenize(texts);
     let mut features = textual.run(&[texts.len(), tokenizer::CONTEXT_LENGTH], tokens)?;
     normalize_rows(&mut features);
     Ok(features)
