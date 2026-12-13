@@ -18,7 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-22.04, windows-2022]
+        # Windows was measured in the previous run; this one profiles Linux
+        runner: [ubuntu-22.04]
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
@@ -41,8 +42,10 @@ jobs:
         run: |
           exe=$([ "$RUNNER_OS" = Windows ] && echo .exe || true)
           echo "EXE=$exe" >> "$GITHUB_ENV"
-          cargo build --release --locked
-          cp "target/release/rclip$exe" "rclip-cpu$exe"
+          # kept unstripped for profiling; the copies measured are stripped as releases are
+          CARGO_PROFILE_RELEASE_STRIP=false cargo build --release --locked
+          cp "target/release/rclip$exe" "rclip-cpu-symbols$exe"
+          strip -o "rclip-cpu$exe" "rclip-cpu-symbols$exe"
       # the pull request that adds --gpu, built as its CI builds it
       - uses: actions/checkout@v6
         with:
@@ -67,8 +70,9 @@ jobs:
         run: |
           output=~/onnxruntime-webgpu
           [ "$RUNNER_OS" = Windows ] && output=$(cygpath -w "$output")
-          (cd pr && ORT_LIB_LOCATION="$output" cargo build --release --locked --features webgpu)
-          cp "pr/target/release/rclip$EXE" "rclip-webgpu$EXE"
+          (cd pr && ORT_LIB_LOCATION="$output" CARGO_PROFILE_RELEASE_STRIP=false cargo build --release --locked --features webgpu)
+          cp "pr/target/release/rclip$EXE" "rclip-webgpu-symbols$EXE"
+          strip -o "rclip-webgpu$EXE" "rclip-webgpu-symbols$EXE"
       - name: Compare sizes and linked libraries
         run: |
           for binary in "rclip-cpu$EXE" "rclip-webgpu$EXE"; do
@@ -106,3 +110,35 @@ jobs:
           for round in 1 2 3; do
             hyperfine -N --warmup 3 --runs 20 --style basic "../rclip-cpu$EXE -n cat" "../rclip-webgpu$EXE -n cat" | grep -E 'Benchmark|Time'
           done
+      - name: Profile starting and searching
+        if: runner.os == 'Linux'
+        env:
+          RCLIP_DATADIR: ${{ runner.temp }}/rclip-hyperfine
+        run: |
+          sudo apt-get install -y --no-install-recommends "linux-tools-$(uname -r)" linux-tools-common
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          for name in cpu webgpu; do
+            echo "== static constructors in rclip-$name"
+            python -I .github/static-dawn/init_array.py "rclip-$name-symbols" > "constructors-$name.txt"
+            head -n 1 "constructors-$name.txt"
+          done
+          echo "== static constructors only in rclip-webgpu, by name"
+          comm -13 <(tail -n +2 constructors-cpu.txt | sort) <(tail -n +2 constructors-webgpu.txt | sort) | head -n 300
+          cd images
+          for name in cpu webgpu; do
+            echo "== rclip-$name --version"
+            perf stat -r 300 -e task-clock,page-faults,instructions "../rclip-$name-symbols" --version 2>&1 > /dev/null | grep -E 'task-clock|page-faults|instructions|elapsed'
+            echo "== rclip-$name -n cat"
+            perf stat -r 20 -e task-clock,page-faults,instructions "../rclip-$name-symbols" -n cat 2>&1 > /dev/null | grep -E 'task-clock|page-faults|instructions|elapsed'
+          done
+          for command in "--version" "-n cat"; do
+            runs=$([ "$command" = --version ] && echo 300 || echo 20)
+            for name in cpu webgpu; do
+              perf record -q -F 20000 -o "$name.data" -- sh -c "for i in \$(seq $runs); do ../rclip-$name-symbols $command > /dev/null; done"
+              echo "== rclip-$name $command, $runs runs: samples by library"
+              perf report -i "$name.data" --no-children -n --sort comm,dso --stdio 2> /dev/null | grep -v '^#' | grep -v '^$' | head -n 12
+              echo "== rclip-$name $command, $runs runs: samples by function"
+              perf report -i "$name.data" --no-children -n --sort comm,sym --stdio 2> /dev/null | grep -v '^#' | grep -v '^$' | head -n 40
+            done
+          done
+
