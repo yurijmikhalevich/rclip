@@ -20,6 +20,9 @@ if [[ ${OS:-} == Windows_NT ]]; then
   platform=(-A "$arch"
     -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
     -DONNX_USE_MSVC_STATIC_RUNTIME=ON -Dprotobuf_MSVC_STATIC_RUNTIME=ON -DABSL_MSVC_STATIC_RUNTIME=ON)
+  # Some of the WebGPU execution provider's code has unused parameters (C4100), which ONNX Runtime treats as errors
+  # with /WX. The compiler reads extra options from CL.
+  export CL=/wd4100
 else
   python=python3
   # Dawn draws nothing for rclip, so it needs no window system or OpenGL, and it loads Vulkan only when rclip
