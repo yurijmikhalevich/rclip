@@ -1,12 +1,14 @@
 use std::ffi::{CStr, c_char, c_int, c_uint, c_ushort, c_void};
 
+use image::metadata::Orientation;
+
 use super::preprocess::IMAGE_SIZE;
 use super::{ImageError, RgbImage, check_pixel_limit};
 
 // LibRaw decodes deflate-compressed DNGs with zlib; referencing the crate makes sure it is linked.
 use libz_sys as _;
 
-/// Only the embedded preview needs turning upright by its EXIF orientation; LibRaw's processing outputs upright pixels.
+/// Only the embedded preview needs turning upright; LibRaw's processing outputs upright pixels.
 pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Result<RgbImage, ImageError> {
   let raw = LibRaw::open(data)?;
   // The embedded JPEG preview is usually large enough for the model input and far cheaper to decode than
@@ -16,7 +18,10 @@ pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Re
     && let Ok(preview) = super::jpeg::decode(&jpeg, max_pixels, min_side.map(|side| side.max(IMAGE_SIZE)))
     && preview.width.min(preview.height) >= IMAGE_SIZE
   {
-    return Ok(preview.oriented(super::orientation(&jpeg)));
+    // The orientation tag of the TIFF image holding the preview overrides the preview's own EXIF: iPhone ProRAW stores
+    // its preview sideways, turned by that tag, with EXIF saying it is upright.
+    let orientation = raw.preview_orientation().unwrap_or_else(|| super::orientation(&jpeg));
+    return Ok(preview.oriented(orientation));
   }
   // Processing unpacks the whole sensor, so the pixel limit applies to the sensor size.
   let (width, height) = raw.raw_size();
@@ -59,6 +64,8 @@ unsafe extern "C" {
   fn libraw_strerror(error: c_int) -> *const c_char;
   /// Defined in `raw_params.cpp`.
   fn rclip_libraw_use_half_size(data: *mut LibRawData);
+  /// Defined in `raw_params.cpp`.
+  fn rclip_libraw_preview_exif_orientation(data: *const LibRawData) -> c_int;
 }
 
 struct LibRaw(*mut LibRawData);
@@ -86,6 +93,16 @@ impl LibRaw {
     }
     let (kind, image) = self.take_image(libraw_dcraw_make_mem_thumb).ok()?;
     (kind == LIBRAW_IMAGE_JPEG).then_some(image.pixels)
+  }
+
+  /// The turn recorded for the preview by the TIFF image holding it, if any.
+  fn preview_orientation(&self) -> Option<Orientation> {
+    // SAFETY: the handle is valid and opened.
+    let exif = unsafe { rclip_libraw_preview_exif_orientation(self.0) };
+    u8::try_from(exif)
+      .ok()
+      .and_then(Orientation::from_exif)
+      .filter(|orientation| *orientation != Orientation::NoTransforms)
   }
 
   fn raw_size(&self) -> (u32, u32) {
@@ -162,6 +179,27 @@ mod tests {
     let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/e2e/images raw/boats on a lake.ARW")).unwrap();
     let image = decode(&data, None, Some(64)).unwrap();
     assert_eq!((image.width, image.height), (404, 270));
+  }
+
+  #[test]
+  fn turns_the_preview_by_the_orientation_of_the_tiff_image_holding_it() {
+    // A 448x256 JPEG preview, red on the left and blue on the right, which the DNG's Orientation tag turns 90° clockwise
+    // while the preview's own EXIF says it is upright.
+    assert_turned_upright(concat!(env!("CARGO_MANIFEST_DIR"), "/src/imaging/testdata/rotated_preview.dng"));
+  }
+
+  #[test]
+  fn turns_the_preview_by_its_own_exif_when_the_tiff_image_holding_it_is_upright() {
+    // The same preview, with the turn in its own EXIF and the DNG's Orientation tag saying it is upright.
+    assert_turned_upright(concat!(env!("CARGO_MANIFEST_DIR"), "/src/imaging/testdata/rotated_preview_exif.dng"));
+  }
+
+  fn assert_turned_upright(path: &str) {
+    let image = decode(&std::fs::read(path).unwrap(), None, None).unwrap();
+    assert_eq!((image.width, image.height), (256, 448));
+    let pixel = |y: u32| &image.pixels[(y * image.width * 3) as usize..][..3];
+    assert!(pixel(0)[0] > 250 && pixel(0)[2] < 5, "red is at the top");
+    assert!(pixel(image.height - 1)[2] > 250 && pixel(image.height - 1)[0] < 5, "blue is at the bottom");
   }
 
   #[test]
