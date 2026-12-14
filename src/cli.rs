@@ -115,6 +115,12 @@ pub struct Args {
   #[arg(long, short = 'b', value_parser = positive_int, default_value_t = 8, hide_default_value = true)]
   pub indexing_batch_size: usize,
 
+  /// indexes new images on the GPU, through Direct3D 12 on Windows and Vulkan on Linux; several times faster with a
+  /// dedicated graphics card, but can be slower than the CPU with an integrated one; searches still run on the CPU
+  #[cfg(feature = "webgpu")]
+  #[arg(long, conflicts_with = "no_indexing")]
+  pub gpu: bool,
+
   /// a gitignore pattern of files and directories to skip, e.g. "*.png" or "Archive/" (matched from the current
   /// directory, with "/" between folders, ignoring case); can be used multiple times; a pattern starting with "!"
   /// indexes what rclip skips by default: hidden files and directories, @eaDir, node_modules, System Volume

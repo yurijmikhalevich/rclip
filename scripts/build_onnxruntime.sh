@@ -20,22 +20,30 @@ if [[ ${OS:-} == Windows_NT ]]; then
   platform=(-A "$arch"
     -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
     -DONNX_USE_MSVC_STATIC_RUNTIME=ON -Dprotobuf_MSVC_STATIC_RUNTIME=ON -DABSL_MSVC_STATIC_RUNTIME=ON)
+  # Some of the WebGPU execution provider's code has unused parameters (C4100), which ONNX Runtime treats as errors
+  # with /WX. The compiler reads extra options from CL; Git Bash would turn "/wd4100" into a path.
+  export CL=-wd4100
 else
   python=python3
-  platform=(-G Ninja)
+  # Dawn draws nothing for rclip, so it needs no window system or OpenGL, and it loads Vulkan only when rclip
+  # looks for a GPU. Some of the WebGPU execution provider's code has unused parameters, which ONNX Runtime would
+  # otherwise treat as errors.
+  platform=(-G Ninja --compile-no-warning-as-error
+    -DDAWN_USE_X11=OFF -DDAWN_USE_WAYLAND=OFF -DDAWN_ENABLE_OPENGLES=OFF -DDAWN_ENABLE_DESKTOP_GL=OFF)
 fi
 "$python" -I "$(dirname "$0")/fetch_onnxruntime_source.py" "$work/source"
 # The DISABLE options leave out what rclip's models don't use: traditional ML and text generation
 # operators, data types other than dense numeric tensors, models with external data, and GPU
 # discovery. The client package build doesn't keep idle threads spinning, as in ort's prebuilt
-# ONNX Runtime that rclip links on macOS.
+# ONNX Runtime that rclip links on macOS. The WebGPU execution provider, with Dawn linked in, is what rclip's --gpu
+# indexes with.
 cmake -S "$work/source/cmake" -B "$work/build" "${platform[@]}" \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
   -Donnxruntime_BUILD_SHARED_LIB=OFF -Donnxruntime_BUILD_UNIT_TESTS=OFF -Donnxruntime_USE_TELEMETRY=OFF \
   -Donnxruntime_DISABLE_ML_OPS=ON -Donnxruntime_DISABLE_GENERATION_OPS=ON -Donnxruntime_DISABLE_SPARSE_TENSORS=ON \
   -Donnxruntime_DISABLE_OPTIONAL_TYPE=ON -Donnxruntime_DISABLE_FLOAT8_TYPES=ON -Donnxruntime_DISABLE_FLOAT4_TYPES=ON \
   -Donnxruntime_DISABLE_STRING_TYPE=ON -Donnxruntime_DISABLE_EXTERNAL_INITIALIZERS=ON \
-  -Donnxruntime_DISABLE_DEVICE_DISCOVERY=ON -Donnxruntime_CLIENT_PACKAGE_BUILD=ON
+  -Donnxruntime_DISABLE_DEVICE_DISCOVERY=ON -Donnxruntime_CLIENT_PACKAGE_BUILD=ON -Donnxruntime_USE_WEBGPU=ON
 cmake --build "$work/build" --config Release --parallel
 # ort links re2, which the default target doesn't build. Visual Studio's solution leaves it out, so MSBuild builds its
 # project there.
@@ -57,4 +65,6 @@ if [[ ${OS:-} == Windows_NT ]]; then
   done
   mkdir -p "$output/Release/model_package"
   cp "$output/model_package/Release/model_package.lib" "$output/Release/model_package/"
+  # Dawn loads Microsoft's shader compiler, DXC, from next to rclip.exe when --gpu compiles shaders for Direct3D 12
+  cp "$work/build/Release/dxcompiler.dll" "$output/"
 fi

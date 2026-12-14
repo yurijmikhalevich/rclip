@@ -68,10 +68,25 @@ fn run(options: &Options) -> Result<ExitCode> {
       MaxImagePixels::Disabled => None,
       MaxImagePixels::Limit(limit) => Some(limit),
     };
-    let index_options = index::IndexOptions { batch_size: args.indexing_batch_size, max_pixels, workers };
+    #[cfg(feature = "webgpu")]
+    let gpu = args.gpu;
+    #[cfg(not(feature = "webgpu"))]
+    let gpu = false;
+    // The GPU can fail after the model loads, such as when it runs out of memory, and then fails every batch.
+    let index_options =
+      index::IndexOptions { batch_size: args.indexing_batch_size, max_pixels, workers, stop_on_encoder_error: gpu };
     let encoder = || -> Result<index::Encoder> {
-      let encoder = model.index_encoder()?;
-      Ok(Box::new(move |batch| encoder.encode(batch)))
+      let encoder = model.index_encoder(
+        #[cfg(feature = "webgpu")]
+        gpu,
+      )?;
+      Ok(Box::new(move |batch| {
+        let features = encoder.encode(batch);
+        if gpu {
+          return features.context("indexing on the GPU failed; run rclip without --gpu to index on the CPU");
+        }
+        features
+      }))
     };
     index::ensure_index(&db, encoder, &filter, &directory, &index_options)?;
   }

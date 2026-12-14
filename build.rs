@@ -1,3 +1,4 @@
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
@@ -13,6 +14,35 @@ fn main() {
   }
   if cfg!(feature = "download-onnxruntime") && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
     link_compiler_runtime();
+  }
+  if std::env::var_os("CARGO_FEATURE_WEBGPU").is_some() {
+    link_dawn_utils();
+  }
+}
+
+/// ort links the Dawn libraries of an ONNX Runtime built with WebGPU except its utilities, which the others need,
+/// and, in a Visual Studio build, Tint's, which compiles the shaders. Link arguments come after all the libraries, so
+/// the linker finds what those need in them.
+fn link_dawn_utils() {
+  println!("cargo:rerun-if-env-changed=ORT_LIB_LOCATION");
+  let onnxruntime = std::env::var("ORT_LIB_LOCATION").expect("the webgpu feature needs ORT_LIB_LOCATION");
+  let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+  let (prefix, extension) = if msvc { ("", ".lib") } else { ("lib", ".a") };
+  let mut libraries = Vec::new();
+  files(&Path::new(&onnxruntime).join("_deps/dawn-build/src"), &mut libraries);
+  let mut linked = 0;
+  for library in libraries {
+    let name = library.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    let Some(stem) = name.strip_prefix(prefix).and_then(|name| name.strip_suffix(extension)) else { continue };
+    if ["dawn_shared_utils", "dawn_system_utils"].contains(&stem) || (msvc && stem.starts_with("tint_")) {
+      println!("cargo:rustc-link-arg={}", library.display());
+      linked += 1;
+    }
+  }
+  assert!(linked >= 2, "Dawn's libraries are not in {onnxruntime}; build it with scripts/build_onnxruntime.sh");
+  if msvc {
+    // the GUIDs Dawn's Direct3D 12 backend names its objects with
+    println!("cargo:rustc-link-lib=dxguid");
   }
 }
 
@@ -32,10 +62,17 @@ fn link_system_libraw() {
   cc::Build::new().cpp(true).includes(&libraw.include_paths).file("src/imaging/raw_params.cpp").compile("raw_params");
 }
 
+fn files(directory: &Path, found: &mut Vec<PathBuf>) {
+  for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+    let path = entry.path();
+    if path.is_dir() { files(&path, found) } else { found.push(path) }
+  }
+}
+
 /// Builds LibRaw with lossy (JPEG) and deflate DNG support.
 #[cfg(not(feature = "system-libs"))]
 fn build_libraw() {
-  let root = std::path::Path::new("vendor/libraw");
+  let root = Path::new("vendor/libraw");
   let mut build = cc::Build::new();
   build.cpp(true).include(root).warnings(false).extra_warnings(false).define("LIBRAW_NODLL", None);
   build.define("USE_JPEG", None).define("USE_JPEG8", None).define("USE_ZLIB", None);
