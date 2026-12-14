@@ -253,7 +253,7 @@ mod tests {
   }
 
   fn model() -> Model {
-    Model::new(crate::model::download::ModelFiles::new(Path::new("/nonexistent")))
+    Model::new(crate::model::download::ModelFiles::new(Path::new("/nonexistent")), crate::model::TextQueries::Many)
   }
 
   #[test]

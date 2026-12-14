@@ -12,7 +12,7 @@ use rclip::db::{Db, VectorCacheReset};
 use rclip::imaging::{self, RgbImage, preprocess};
 use rclip::index::{self, IndexOptions};
 use rclip::model::download::ModelFiles;
-use rclip::model::{Model, VECTOR_SIZE};
+use rclip::model::{Model, TextQueries, VECTOR_SIZE};
 use rclip::search::{Query, Search};
 use rclip::vector;
 use rclip::walk::PathFilter;
@@ -41,7 +41,7 @@ fn main() -> Result<()> {
   };
   let files = ModelFiles::new(&rclip::paths::datadir()?);
   files.ensure_downloaded()?;
-  let model = Model::new(files);
+  let model = Model::new(files, TextQueries::Many);
   // indexing ImageNet takes hours, so the benchmarks that need it share one index
   let mut imagenet_index = None;
   for benchmark in benchmarks {

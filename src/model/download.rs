@@ -10,6 +10,7 @@ const REPO_ID: &str = "yurijmikhalevich/rclip-models";
 pub const MODEL_SUBDIR: &str = "ViT-B-32-256-datacomp_s34b_b86k";
 const VISUAL_ONNX: &str = "visual.onnx";
 const TEXTUAL_ONNX: &str = "textual.onnx";
+const TEXTUAL_CACHE_PREFIX: &str = "textual-";
 const VISUAL_COREML: &str = "visual.mlpackage";
 const TOKENIZER_VOCAB: &str = "tokenizer/bpe_simple_vocab_16e6.txt.gz";
 const LEGAL_FILES: &[&str] = &["LICENSE", "OPENAI-CLIP-MIT.txt", "README.md", "THIRD_PARTY_NOTICES.md"];
@@ -27,6 +28,12 @@ impl ModelFiles {
 
   pub fn textual(&self) -> PathBuf {
     self.datadir.join(MODEL_SUBDIR).join(TEXTUAL_ONNX)
+  }
+
+  /// The text model in ONNX Runtime's own format, which loads several times faster. Its name identifies the build of
+  /// ONNX Runtime that wrote it, so a cache from another build is never loaded, nor replaced while it may be in use.
+  pub fn textual_cache(&self) -> PathBuf {
+    self.datadir.join(MODEL_SUBDIR).join(format!("{TEXTUAL_CACHE_PREFIX}{:016x}.ort", super::onnx::runtime_build_id()))
   }
 
   pub fn visual(&self) -> PathBuf {
@@ -56,6 +63,31 @@ impl ModelFiles {
     if use_coreml_for_visual_index() {
       super::coreml::ensure_compiled(&self.visual_coreml())?;
     }
+    if !self.textual_cache().is_file() {
+      // Without the cache, as in a read-only data directory, text queries only start slower.
+      self.write_textual_cache().ok();
+    }
+    Ok(())
+  }
+
+  fn write_textual_cache(&self) -> Result<()> {
+    let _lock = lock(&self.datadir.join("download.lock"))?;
+    let cache = self.textual_cache();
+    if cache.is_file() {
+      return Ok(());
+    }
+    for entry in fs::read_dir(cache.parent().expect("model files live in a directory"))?.flatten() {
+      if entry.file_name().to_string_lossy().starts_with(TEXTUAL_CACHE_PREFIX) {
+        // On Windows, a cache that another rclip process has mapped can't be removed, and is left behind.
+        fs::remove_file(entry.path()).ok();
+      }
+    }
+    let partial = partial_path(&cache);
+    // Fails fast where the cache can't be written, before ONNX Runtime does the work of writing it.
+    fs::File::create(&partial)?;
+    super::onnx::OnnxModel::write_cache(&self.textual(), &partial)?;
+    fs::File::open(&partial)?.sync_all()?;
+    fs::rename(&partial, &cache)?;
     Ok(())
   }
 

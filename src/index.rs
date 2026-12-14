@@ -544,7 +544,7 @@ mod tests {
 
     /// The images that browsing `directory` with `filter` shows, fetched one per page, relative to `directory`.
     fn browse(&self, filter: &PathFilter, directory: &str) -> Vec<String> {
-      let model = Model::new(ModelFiles::new(Path::new("/nonexistent")));
+      let model = Model::new(ModelFiles::new(Path::new("/nonexistent")), crate::model::TextQueries::Many);
       let search = Search { db: &self.db, model: &model, filter, directory };
       let (mut images, mut cursor) = (Vec::new(), None);
       loop {

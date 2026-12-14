@@ -160,7 +160,7 @@ mod tests {
     }
     Context {
       db,
-      model: Model::new(ModelFiles::new(std::path::Path::new("/nonexistent"))),
+      model: Model::new(ModelFiles::new(std::path::Path::new("/nonexistent")), crate::model::TextQueries::Many),
       filter: PathFilter::new(&[]).unwrap(),
       directory: native("/p"),
     }
