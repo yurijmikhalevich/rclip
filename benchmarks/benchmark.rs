@@ -194,7 +194,12 @@ impl TemporaryIndex {
     let datadir = tempfile::tempdir()?;
     let db = Db::open(&datadir.path().join("db.sqlite3"), VectorCacheReset::Allow)?;
     let workers = index::loading_workers();
-    let options = IndexOptions { batch_size, max_pixels: Some(imaging::default_max_image_pixels(workers)), workers };
+    let options = IndexOptions {
+      batch_size,
+      max_pixels: Some(imaging::default_max_image_pixels(workers)),
+      workers,
+      stop_on_encoder_error: false,
+    };
     let encoder = || -> Result<index::Encoder> {
       let encoder = model.index_encoder(
         #[cfg(feature = "webgpu")]

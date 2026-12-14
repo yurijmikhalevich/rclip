@@ -41,6 +41,8 @@ pub struct IndexOptions {
   pub batch_size: usize,
   pub max_pixels: Option<u64>,
   pub workers: usize,
+  /// Stops indexing when the model fails on a batch, instead of skipping the batch's images with a warning.
+  pub stop_on_encoder_error: bool,
 }
 
 /// Computes the normalized embeddings of preprocessed images stored back to back.
@@ -252,6 +254,7 @@ impl Indexer<'_> {
           inference.as_mut().expect("embeddings come from a running inference").busy -= 1;
           match embeddings {
             Ok(embeddings) => self.store(&images, &embeddings)?,
+            Err(error) if self.options.stop_on_encoder_error => return Err(error),
             Err(error) => self.warn(format!("error computing features: {error:#}")),
           }
         },
@@ -525,7 +528,7 @@ mod tests {
           Ok(embeddings)
         }))
       };
-      let options = IndexOptions { batch_size: 2, max_pixels, workers: 2 };
+      let options = IndexOptions { batch_size: 2, max_pixels, workers: 2, stop_on_encoder_error: false };
       ensure_index(&self.db, encoder, filter, directory, &options).unwrap();
     }
 
@@ -654,6 +657,20 @@ mod tests {
       assert_eq!((state.modified_at, state.size.try_into()), (walk::modified_at(&metadata), Ok(metadata.len())));
     }
     assert!(library.vector("a.png") < library.vector("c.png"));
+  }
+
+  #[test]
+  fn stops_on_a_failed_batch_only_when_asked_to() {
+    let library = Library::new();
+    library.write("a.png", &png(8, 1));
+    let filter = PathFilter::new(&[]).unwrap();
+    for stop_on_encoder_error in [false, true] {
+      let failing = || -> Result<Encoder> { Ok(Box::new(|_: &[f32]| anyhow::bail!("out of memory"))) };
+      let options = IndexOptions { batch_size: 1, max_pixels: None, workers: 1, stop_on_encoder_error };
+      let result = ensure_index(&library.db, failing, &filter, &library.root(), &options);
+      assert_eq!(result.is_err(), stop_on_encoder_error);
+    }
+    assert!(library.images().is_empty());
   }
 
   #[test]
@@ -900,7 +917,7 @@ mod tests {
       std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
       return;
     }
-    let options = IndexOptions { batch_size: 1, max_pixels: None, workers: 1 };
+    let options = IndexOptions { batch_size: 1, max_pixels: None, workers: 1, stop_on_encoder_error: false };
     let filter = PathFilter::new(&[]).unwrap();
     let result = ensure_index(&db, || anyhow::bail!("no model"), &filter, directory.path().to_str().unwrap(), &options);
     std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
