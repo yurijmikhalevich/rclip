@@ -71,8 +71,12 @@ impl OnnxModel {
     };
     let gpu = ort::ep::WebGPU::default().build().error_on_failure();
     let session = builder().and_then(|builder| builder.with_execution_providers([gpu])?.commit_from_file(path));
-    let session = session.with_context(|| format!("cannot load the model at {}", path.display())).with_context(|| {
-      format!("cannot index on the GPU, which needs {requirement}; run rclip without --gpu to index on the CPU")
+    let session = session.with_context(|| {
+      format!(
+        "cannot index on the GPU, which needs {requirement}; run rclip without --gpu to index on the CPU: cannot load \
+         the model at {}",
+        path.display()
+      )
     })?;
     Ok(OnnxModel { session: Mutex::new(AnySession::File(session)) })
   }

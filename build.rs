@@ -1,3 +1,4 @@
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
@@ -61,7 +62,7 @@ fn link_system_libraw() {
   cc::Build::new().cpp(true).includes(&libraw.include_paths).file("src/imaging/raw_params.cpp").compile("raw_params");
 }
 
-fn files(directory: &Path, found: &mut Vec<std::path::PathBuf>) {
+fn files(directory: &Path, found: &mut Vec<PathBuf>) {
   for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
     let path = entry.path();
     if path.is_dir() { files(&path, found) } else { found.push(path) }
@@ -71,7 +72,7 @@ fn files(directory: &Path, found: &mut Vec<std::path::PathBuf>) {
 /// Builds LibRaw with lossy (JPEG) and deflate DNG support.
 #[cfg(not(feature = "system-libs"))]
 fn build_libraw() {
-  let root = std::path::Path::new("vendor/libraw");
+  let root = Path::new("vendor/libraw");
   let mut build = cc::Build::new();
   build.cpp(true).include(root).warnings(false).extra_warnings(false).define("LIBRAW_NODLL", None);
   build.define("USE_JPEG", None).define("USE_JPEG8", None).define("USE_ZLIB", None);

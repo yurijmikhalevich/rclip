@@ -11,11 +11,6 @@ readme = "README.md"
 keywords = ["image-search", "clip", "semantic-search", "photography", "cli"]
 categories = ["command-line-utilities", "multimedia::images"]
 
-[features]
-# Adds --gpu, which indexes on the GPU through ONNX Runtime's WebGPU execution provider. It needs the ONNX Runtime that
-# scripts/build_onnxruntime.sh builds, with Dawn linked in; ort's prebuilt ones would ship Dawn as a separate library.
-webgpu = ["ort/webgpu"]
-
 [dependencies]
 anyhow = "1"
 base64 = "0.23"
@@ -57,6 +52,9 @@ download-onnxruntime = ["ort/download-binaries", "ort/tls-native"]
 # Links the ONNX Runtime and LibRaw that pkg-config finds instead of downloading ONNX Runtime and building the bundled
 # LibRaw. Packagers build with `--no-default-features --features system-libs`, so a missing library fails the build.
 system-libs = ["ort/pkg-config", "dep:pkg-config"]
+# Adds --gpu, which indexes on the GPU through ONNX Runtime's WebGPU execution provider. It needs the ONNX Runtime that
+# scripts/build_onnxruntime.sh builds, with Dawn linked in; ort's prebuilt ones would ship Dawn as a separate library.
+webgpu = ["ort/webgpu"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
