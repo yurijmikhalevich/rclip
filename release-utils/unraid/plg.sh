@@ -8,8 +8,8 @@ version=$1
 tarball_sha256=$(sha256sum "$2" | cut -d " " -f 1)
 icon_sha256=$(sha256sum resources/icon-512.png | cut -d " " -f 1)
 repo=https://github.com/yurijmikhalevich/rclip
-# Unraid compares plugin versions as strings, which only orders date-like versions correctly
-plugin_version=$(date -u +%Y.%m.%d.%H%M)
+# Unraid compares plugin versions as strings, which only orders date-like versions correctly, so the date goes first
+plugin_version=$(date -u +%Y.%m.%d.%H%M)-$version
 # kept on the flash drive, since Unraid's root filesystem lives in RAM and the plugin reinstalls at every boot
 flash=/boot/config/plugins/rclip
 app=/usr/local/emhttp/plugins/rclip
@@ -67,7 +67,7 @@ RCLIP_DATADIR=\$datadir exec $app/rclip "\$@"
 WRAPPER
 chmod +x /usr/local/bin/rclip
 find $flash -name 'rclip-*.tar.gz' ! -name 'rclip-$version-*' -delete
-echo "rclip $version is installed"
+echo "rclip $version is installed. By default, it keeps its model and indexes in /mnt/user/appdata/rclip; to keep them elsewhere, add a line like DATADIR=\"/mnt/cache/rclip\" to $flash/rclip.cfg"
 ]]>
 </INLINE>
 </FILE>
