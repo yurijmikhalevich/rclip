@@ -51,18 +51,22 @@ mkdir -p $app
 tar xzf $flash/rclip-$version-x86_64-unknown-linux-gnu.tar.gz --strip-components 1 -C $app
 cp $flash/rclip.png $app/rclip.png
 echo '**rclip**: grep for images – local, offline image search for the terminal. Run \`rclip --help\` to start.' > $app/README.md
-# the model and the indexes go to the array, where they survive reboots, and not to the flash drive, which wears out
+# the model and the indexes go to the array or a pool, where they survive reboots, and not to the flash drive, which
+# wears out; rclip.cfg uses Unraid's format for plugin settings, read here, not run
 cat > /usr/local/bin/rclip <<'WRAPPER'
 #!/bin/bash
-if ! mountpoint -q /mnt/user; then
-  echo "rclip: start the array first; rclip keeps its model and indexes in /mnt/user/appdata/rclip" >&2
+datadir=\$(sed -n 's/^DATADIR="\\(.*\\)"\$/\\1/p' $flash/rclip.cfg 2>/dev/null)
+datadir=\${datadir:-/mnt/user/appdata/rclip}
+# the share or pool the data folder is on, such as /mnt/user, is only mounted while the array is started
+if ! mountpoint -q "\$(cut -d / -f 1-3 <<< "\$datadir")"; then
+  echo "rclip: start the array first; rclip keeps its model and indexes in \$datadir" >&2
   exit 1
 fi
-RCLIP_DATADIR=\${RCLIP_DATADIR:-/mnt/user/appdata/rclip} exec $app/rclip "\$@"
+RCLIP_DATADIR=\$datadir exec $app/rclip "\$@"
 WRAPPER
 chmod +x /usr/local/bin/rclip
 find $flash -name 'rclip-*.tar.gz' ! -name 'rclip-$version-*' -delete
-echo "rclip $version is installed; it keeps its model and indexes in /mnt/user/appdata/rclip"
+echo "rclip $version is installed"
 ]]>
 </INLINE>
 </FILE>
@@ -71,7 +75,7 @@ echo "rclip $version is installed; it keeps its model and indexes in /mnt/user/a
 <INLINE>
 <![CDATA[
 rm -rf $app /usr/local/bin/rclip $flash
-echo "rclip is removed; its model and indexes stay in /mnt/user/appdata/rclip"
+echo "rclip is removed; its model and indexes stay in their folder"
 ]]>
 </INLINE>
 </FILE>
