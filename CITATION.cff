@@ -4,7 +4,7 @@ authors:
 - family-names: "Mikhalevich"
   given-names: "Yurij"
 title: "rclip"
-version: 5.0.1
+version: 5.0.2
 date-released: 2026-12-14
 license: "MIT"
 url: "https://github.com/yurijmikhalevich/rclip"
