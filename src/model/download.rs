@@ -87,7 +87,8 @@ impl ModelFiles {
     fs::File::create(&partial)?;
     eprintln!("preparing the text model so that searches start faster; this happens once");
     super::onnx::OnnxModel::write_cache(&self.textual(), &partial)?;
-    fs::File::open(&partial)?.sync_all()?;
+    // Windows flushes only files opened for writing.
+    fs::OpenOptions::new().write(true).open(&partial)?.sync_all()?;
     fs::rename(&partial, &cache)?;
     Ok(())
   }
