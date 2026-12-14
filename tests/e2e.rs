@@ -168,6 +168,28 @@ fn search() {
 }
 
 #[test]
+fn searches_through_the_text_model_cache_and_without_a_damaged_one() {
+  let run = Run::new();
+  let search = |args: &[&str]| {
+    let (success, output) = run.output(&images(), args);
+    assert!(success, "rclip failed:\n{output}");
+    assert_matches_snapshot(&output, "test_search");
+  };
+  let model = run.datadir.join(rclip::model::download::MODEL_SUBDIR);
+  let caches = || -> Vec<PathBuf> {
+    let paths = std::fs::read_dir(&model).unwrap().map(|entry| entry.unwrap().path());
+    paths.filter(|path| path.extension().is_some_and(|extension| extension == "ort")).collect()
+  };
+  search(&["kitty"]);
+  // A cache that fails to load is removed, so one that is still there after a search was written and loaded.
+  let written = caches();
+  assert_eq!(written.len(), 1, "{written:?}");
+  std::fs::write(&written[0], "damaged").unwrap();
+  search(&["--no-indexing", "kitty"]);
+  assert_eq!(caches(), Vec::<PathBuf>::new());
+}
+
+#[test]
 fn search_formats() {
   for (query, extension) in [
     ("tree", "webp"),
