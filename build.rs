@@ -26,10 +26,9 @@ fn link_system_libraw() {
   for path in &libraw.link_paths {
     println!("cargo:rustc-link-search=native={}", path.display());
   }
-  // LibRaw's pkg-config file names libstdc++, which macOS doesn't have; cc links the C++ runtime for each platform
-  for lib in libraw.libs.iter().filter(|lib| *lib != "stdc++") {
-    println!("cargo:rustc-link-lib={lib}");
-  }
+  // only LibRaw itself: its shared library loads its own dependencies, and linking those too, as its pkg-config file
+  // asks, makes Homebrew's linkage check fail; cc links the C++ runtime for each platform
+  println!("cargo:rustc-link-lib=raw_r");
   cc::Build::new().cpp(true).includes(&libraw.include_paths).file("src/imaging/raw_params.cpp").compile("raw_params");
 }
 
