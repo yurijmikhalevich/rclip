@@ -29,6 +29,13 @@ impl ModelFiles {
     self.datadir.join(MODEL_SUBDIR).join(TEXTUAL_ONNX)
   }
 
+  /// The text model in ONNX Runtime's own format, which loads several times faster. Its name identifies the build of
+  /// ONNX Runtime that wrote it, so a cache from another build is never loaded, nor replaced while it may be in use.
+  pub fn textual_cache(&self) -> PathBuf {
+    let name = format!("{}{:016x}.ort", textual_cache_prefix(), super::onnx::runtime_build_id());
+    self.datadir.join(MODEL_SUBDIR).join(name)
+  }
+
   pub fn visual(&self) -> PathBuf {
     self.datadir.join(MODEL_SUBDIR).join(VISUAL_ONNX)
   }
@@ -56,7 +63,38 @@ impl ModelFiles {
     if use_coreml_for_visual_index() {
       super::coreml::ensure_compiled(&self.visual_coreml())?;
     }
+    if !self.textual_cache().is_file() {
+      // Without the cache, as in a read-only data directory, text queries only start slower.
+      self.write_textual_cache().ok();
+    }
     Ok(())
+  }
+
+  fn write_textual_cache(&self) -> Result<()> {
+    let _lock = lock(&self.datadir.join("download.lock"))?;
+    let cache = self.textual_cache();
+    if cache.is_file() {
+      return Ok(());
+    }
+    for entry in fs::read_dir(cache.parent().expect("model files live in a directory"))?.flatten() {
+      if entry.file_name().to_string_lossy().starts_with(&textual_cache_prefix()) {
+        // On Windows, a cache that another rclip process has mapped may not be removable, and is then left behind.
+        fs::remove_file(entry.path()).ok();
+      }
+    }
+    let partial = partial_path(&cache);
+    // Fails fast where the cache can't be written, before ONNX Runtime does the work of writing it.
+    fs::File::create(&partial)?;
+    eprintln!("preparing the text model so that searches start faster; this happens once");
+    let written = super::onnx::OnnxModel::write_cache(&self.textual(), &partial)
+      // Windows flushes only files opened for writing.
+      .and_then(|()| Ok(fs::OpenOptions::new().write(true).open(&partial)?.sync_all()?))
+      .and_then(|()| Ok(fs::rename(&partial, &cache)?));
+    if written.is_err() {
+      // The disk may be full.
+      fs::remove_file(&partial).ok();
+    }
+    written
   }
 
   /// The missing files and whether the Core ML package is missing, or `None` if nothing is.
@@ -102,6 +140,11 @@ impl ModelFiles {
     progress.finish_and_clear();
     Ok(())
   }
+}
+
+/// Caches written for other platforms, by machines sharing the data directory, have other prefixes and are kept.
+fn textual_cache_prefix() -> String {
+  format!("textual-{}-{}-", std::env::consts::OS, std::env::consts::ARCH)
 }
 
 pub fn use_coreml_for_visual_index() -> bool {

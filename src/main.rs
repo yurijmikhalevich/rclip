@@ -5,8 +5,8 @@ use anyhow::{Context, Result};
 
 use rclip::cli::{self, MaxImagePixels, Options};
 use rclip::db::{Db, VectorCacheReset};
-use rclip::model::Model;
 use rclip::model::download::ModelFiles;
+use rclip::model::{Model, TextQueries};
 use rclip::search::{Query, Search, SearchError, SearchResult};
 use rclip::walk::PathFilter;
 use rclip::{imaging, index, paths, preview, snap, terminal, tui};
@@ -52,7 +52,8 @@ fn run(options: &Options) -> Result<ExitCode> {
   let db = Db::open(&datadir.join("db.sqlite3"), reset)?;
   let files = ModelFiles::new(&datadir);
   files.ensure_downloaded()?;
-  let model = Model::new(files);
+  let text_queries = if args.interactive { TextQueries::Many } else { TextQueries::One };
+  let model = Model::new(files, text_queries);
 
   if !args.no_indexing {
     if !args.index_only {

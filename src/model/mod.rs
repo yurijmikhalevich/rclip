@@ -18,8 +18,16 @@ pub const VECTOR_SIZE: usize = 512;
 
 pub type FeatureVector = Vec<f64>;
 
+/// How many text queries a process runs, which decides how the text model loads.
+#[derive(Clone, Copy)]
+pub enum TextQueries {
+  One,
+  Many,
+}
+
 pub struct Model {
   files: ModelFiles,
+  text_queries: TextQueries,
   textual: OnceLock<(Tokenizer, OnnxModel)>,
   visual: OnceLock<OnnxModel>,
 }
@@ -58,8 +66,8 @@ pub enum QueryError {
 }
 
 impl Model {
-  pub fn new(files: ModelFiles) -> Self {
-    Model { files, textual: OnceLock::new(), visual: OnceLock::new() }
+  pub fn new(files: ModelFiles, text_queries: TextQueries) -> Self {
+    Model { files, text_queries, textual: OnceLock::new(), visual: OnceLock::new() }
   }
 
   fn textual(&self) -> Result<&(Tokenizer, OnnxModel)> {
@@ -67,7 +75,12 @@ impl Model {
       // The tokenizer loads while the model does, which takes much longer.
       let (tokenizer, model) = std::thread::scope(|scope| {
         let tokenizer = scope.spawn(|| Tokenizer::from_file(&self.files.tokenizer_vocab()));
-        let model = OnnxModel::load(&self.files.textual());
+        let model = match self.text_queries {
+          TextQueries::One => OnnxModel::load_cached(&self.files.textual(), &self.files.textual_cache()),
+          // The interactive UI loads the model in the background, which hides the cache's gain, and a long-running
+          // process shouldn't depend on a mapped file that another rclip sharing the data directory may remove.
+          TextQueries::Many => OnnxModel::load(&self.files.textual()),
+        };
         (tokenizer.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), model)
       });
       let _ = self.textual.set((tokenizer?, model?));
