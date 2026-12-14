@@ -100,9 +100,13 @@ jobs:
           RCLIP_TEST_DATADIR: ${{ runner.temp }}/rclip-test-data
       - name: Check that rclip links the system's libraries
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then ldd target/release/rclip; else otool -L target/release/rclip; fi | tee linkage.txt
+          # the libraries rclip links directly, not theirs
+          if [ "$RUNNER_OS" = Linux ]; then readelf -d target/release/rclip | grep NEEDED; else otool -L target/release/rclip; fi |
+            tee linkage.txt
           grep -q onnxruntime linkage.txt
           grep -q raw_r linkage.txt
+          # Homebrew rejects a formula whose binary links a dependency of a dependency, here LibRaw's
+          if grep lcms2 linkage.txt; then exit 1; fi
 
   # A release tag can restore only main's caches, so this builds ONNX Runtime where the release builds it.
   onnxruntime:
