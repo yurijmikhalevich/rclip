@@ -67,7 +67,10 @@ RCLIP_DATADIR=\$datadir exec $app/rclip "\$@"
 WRAPPER
 chmod +x /usr/local/bin/rclip
 find $flash -name 'rclip-*.tar.gz' ! -name 'rclip-$version-*' -delete
-echo "rclip $version is installed. By default, it keeps its model and indexes in /mnt/user/appdata/rclip; to keep them elsewhere, add a line like DATADIR=\"/mnt/cache/rclip\" to $flash/rclip.cfg"
+echo "rclip $version is installed."
+echo "By default, it keeps its model and indexes in /mnt/user/appdata/rclip."
+echo "To keep them elsewhere, add a line like this to $flash/rclip.cfg:"
+echo 'DATADIR="/mnt/cache/rclip"'
 ]]>
 </INLINE>
 </FILE>
