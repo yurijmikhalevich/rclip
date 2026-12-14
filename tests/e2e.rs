@@ -167,8 +167,30 @@ fn search() {
   snapshot_test(&images(), &["kitty"], "test_search");
 }
 
+/// Replaces a file with junk and puts the original back when dropped, so a failing test leaves the shared data
+/// directory intact.
+struct Junk {
+  path: PathBuf,
+  original: PathBuf,
+}
+
+impl Junk {
+  fn new(path: &Path) -> Self {
+    let original = path.with_file_name("original");
+    std::fs::rename(path, &original).unwrap();
+    std::fs::write(path, "junk").unwrap();
+    Junk { path: path.to_path_buf(), original }
+  }
+}
+
+impl Drop for Junk {
+  fn drop(&mut self) {
+    std::fs::rename(&self.original, &self.path).expect("the original file is put back");
+  }
+}
+
 #[test]
-fn searches_through_the_text_model_cache_and_without_a_damaged_one() {
+fn searches_through_the_text_model_cache_and_without_a_usable_one() {
   let run = Run::new();
   let search = |args: &[&str]| {
     let (success, output) = run.output(&images(), args);
@@ -176,17 +198,19 @@ fn searches_through_the_text_model_cache_and_without_a_damaged_one() {
     assert_matches_snapshot(&output, "test_search");
   };
   let model = run.datadir.join(rclip::model::download::MODEL_SUBDIR);
-  let caches = || -> Vec<PathBuf> {
-    let paths = std::fs::read_dir(&model).unwrap().map(|entry| entry.unwrap().path());
-    paths.filter(|path| path.extension().is_some_and(|extension| extension == "ort")).collect()
-  };
   search(&["kitty"]);
-  // A cache that fails to load is removed, so one that is still there after a search was written and loaded.
-  let written = caches();
-  assert_eq!(written.len(), 1, "{written:?}");
-  std::fs::write(&written[0], "damaged").unwrap();
+  let caches: Vec<PathBuf> = std::fs::read_dir(&model)
+    .unwrap()
+    .map(|entry| entry.unwrap().path())
+    .filter(|path| path.extension().is_some_and(|extension| extension == "ort"))
+    .collect();
+  assert_eq!(caches.len(), 1, "{caches:?}");
+  {
+    let _model = Junk::new(&model.join("textual.onnx"));
+    search(&["--no-indexing", "kitty"]);
+  }
+  let _cache = Junk::new(&caches[0]);
   search(&["--no-indexing", "kitty"]);
-  assert_eq!(caches(), Vec::<PathBuf>::new());
 }
 
 #[test]

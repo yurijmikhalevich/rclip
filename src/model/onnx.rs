@@ -75,10 +75,10 @@ impl OnnxModel {
     Ok(())
   }
 
-  /// Loads a model from the `cache` written by [`OnnxModel::write_cache`], memory-mapped and used in place, which
-  /// starts several times faster than loading `model` and copying its weights. Without `prepacking`, the model
-  /// loads faster but runs slower, which pays off only when it runs once.
-  pub fn load_cached(model: &Path, cache: &Path, prepacking: bool) -> Result<Self> {
+  /// Loads a model from the `cache` written by [`OnnxModel::write_cache`], memory-mapped and used in place without
+  /// prepacking its weights. That starts several times faster than loading `model`, but runs each query slower, so it
+  /// suits a process that runs the model once.
+  pub fn load_cached(model: &Path, cache: &Path) -> Result<Self> {
     let mapped = || -> Result<MappedSession> {
       let file = std::fs::File::open(cache)?;
       // SAFETY: caches are written whole and renamed into place, never changed in place.
@@ -86,24 +86,15 @@ impl OnnxModel {
       // SAFETY: the mapping stays at the same address while `bytes` lives, and the session that borrows it is
       // dropped first.
       let borrowed: &'static [u8] = unsafe { std::slice::from_raw_parts(bytes.as_ptr(), bytes.len()) };
-      let session = builder().and_then(|builder| {
-        builder
-          .with_prepacking(prepacking)?
-          .with_config_entry("session.use_ort_model_bytes_for_initializers", "1")?
-          .commit_from_memory_directly(borrowed)
-      })?;
+      let session =
+        builder().and_then(|builder| builder.with_prepacking(false)?.commit_from_memory_directly(borrowed))?;
       Ok(MappedSession { session, _bytes: bytes })
     };
-    if cache.is_file() {
-      match mapped() {
-        Ok(session) => return Ok(OnnxModel { session: Mutex::new(AnySession::Mapped(session)) }),
-        // The next run writes it again.
-        Err(_) => _ = std::fs::remove_file(cache),
-      }
+    match mapped() {
+      Ok(session) => Ok(OnnxModel { session: Mutex::new(AnySession::Mapped(session)) }),
+      // A cache that can't be loaded is kept: writing it again on every run would make searches slower than this.
+      Err(_) => Self::load(model),
     }
-    let session = builder().and_then(|builder| builder.with_prepacking(prepacking)?.commit_from_file(model));
-    let session = session.with_context(|| format!("cannot load the model at {}", model.display()))?;
-    Ok(OnnxModel { session: Mutex::new(AnySession::File(session)) })
   }
 
   /// Runs the model on a row-major input of the given shape and returns the flat output.

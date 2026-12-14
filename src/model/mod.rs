@@ -75,8 +75,12 @@ impl Model {
       // The tokenizer loads while the model does, which takes much longer.
       let (tokenizer, model) = std::thread::scope(|scope| {
         let tokenizer = scope.spawn(|| Tokenizer::from_file(&self.files.tokenizer_vocab()));
-        let prepacking = matches!(self.text_queries, TextQueries::Many);
-        let model = OnnxModel::load_cached(&self.files.textual(), &self.files.textual_cache(), prepacking);
+        let model = match self.text_queries {
+          TextQueries::One => OnnxModel::load_cached(&self.files.textual(), &self.files.textual_cache()),
+          // The interactive UI loads the model in the background, which hides the cache's gain, and a long-running
+          // process shouldn't depend on a mapped file that another rclip sharing the data directory may remove.
+          TextQueries::Many => OnnxModel::load(&self.files.textual()),
+        };
         (tokenizer.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), model)
       });
       let _ = self.textual.set((tokenizer?, model?));

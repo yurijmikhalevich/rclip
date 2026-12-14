@@ -10,7 +10,6 @@ const REPO_ID: &str = "yurijmikhalevich/rclip-models";
 pub const MODEL_SUBDIR: &str = "ViT-B-32-256-datacomp_s34b_b86k";
 const VISUAL_ONNX: &str = "visual.onnx";
 const TEXTUAL_ONNX: &str = "textual.onnx";
-const TEXTUAL_CACHE_PREFIX: &str = "textual-";
 const VISUAL_COREML: &str = "visual.mlpackage";
 const TOKENIZER_VOCAB: &str = "tokenizer/bpe_simple_vocab_16e6.txt.gz";
 const LEGAL_FILES: &[&str] = &["LICENSE", "OPENAI-CLIP-MIT.txt", "README.md", "THIRD_PARTY_NOTICES.md"];
@@ -33,7 +32,8 @@ impl ModelFiles {
   /// The text model in ONNX Runtime's own format, which loads several times faster. Its name identifies the build of
   /// ONNX Runtime that wrote it, so a cache from another build is never loaded, nor replaced while it may be in use.
   pub fn textual_cache(&self) -> PathBuf {
-    self.datadir.join(MODEL_SUBDIR).join(format!("{TEXTUAL_CACHE_PREFIX}{:016x}.ort", super::onnx::runtime_build_id()))
+    let name = format!("{}{:016x}.ort", textual_cache_prefix(), super::onnx::runtime_build_id());
+    self.datadir.join(MODEL_SUBDIR).join(name)
   }
 
   pub fn visual(&self) -> PathBuf {
@@ -77,7 +77,7 @@ impl ModelFiles {
       return Ok(());
     }
     for entry in fs::read_dir(cache.parent().expect("model files live in a directory"))?.flatten() {
-      if entry.file_name().to_string_lossy().starts_with(TEXTUAL_CACHE_PREFIX) {
+      if entry.file_name().to_string_lossy().starts_with(&textual_cache_prefix()) {
         // On Windows, a cache that another rclip process has mapped may not be removable, and is then left behind.
         fs::remove_file(entry.path()).ok();
       }
@@ -86,11 +86,15 @@ impl ModelFiles {
     // Fails fast where the cache can't be written, before ONNX Runtime does the work of writing it.
     fs::File::create(&partial)?;
     eprintln!("preparing the text model so that searches start faster; this happens once");
-    super::onnx::OnnxModel::write_cache(&self.textual(), &partial)?;
-    // Windows flushes only files opened for writing.
-    fs::OpenOptions::new().write(true).open(&partial)?.sync_all()?;
-    fs::rename(&partial, &cache)?;
-    Ok(())
+    let written = super::onnx::OnnxModel::write_cache(&self.textual(), &partial)
+      // Windows flushes only files opened for writing.
+      .and_then(|()| Ok(fs::OpenOptions::new().write(true).open(&partial)?.sync_all()?))
+      .and_then(|()| Ok(fs::rename(&partial, &cache)?));
+    if written.is_err() {
+      // The disk may be full.
+      fs::remove_file(&partial).ok();
+    }
+    written
   }
 
   /// The missing files and whether the Core ML package is missing, or `None` if nothing is.
@@ -136,6 +140,11 @@ impl ModelFiles {
     progress.finish_and_clear();
     Ok(())
   }
+}
+
+/// Caches written for other platforms, by machines sharing the data directory, have other prefixes and are kept.
+fn textual_cache_prefix() -> String {
+  format!("textual-{}-{}-", std::env::consts::OS, std::env::consts::ARCH)
 }
 
 pub fn use_coreml_for_visual_index() -> bool {
