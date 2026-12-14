@@ -55,7 +55,8 @@ echo '**rclip**: grep for images – local, offline image search for the termina
 # wears out; rclip.cfg uses Unraid's format for plugin settings, read here, not run
 cat > /usr/local/bin/rclip <<'WRAPPER'
 #!/bin/bash
-datadir=\$(sed -n 's/^DATADIR="\\(.*\\)"\$/\\1/p' $flash/rclip.cfg 2>/dev/null)
+# also when edited by hand: without quotes, or with Windows line endings from editing over the flash share
+datadir=\$(sed -n 's/^DATADIR=//p' $flash/rclip.cfg 2>/dev/null | tr -d '"\\r')
 datadir=\${datadir:-/mnt/user/appdata/rclip}
 # the share or pool the data folder is on, such as /mnt/user, is only mounted while the array is started
 if ! mountpoint -q "\$(cut -d / -f 1-3 <<< "\$datadir")"; then
