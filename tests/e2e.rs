@@ -198,12 +198,20 @@ fn searches_through_the_text_model_cache_and_without_a_usable_one() {
     assert_matches_snapshot(&output, "test_search");
   };
   let model = run.datadir.join(rclip::model::download::MODEL_SUBDIR);
+  let caches = || -> Vec<PathBuf> {
+    std::fs::read_dir(&model)
+      .into_iter()
+      .flatten()
+      .map(|entry| entry.unwrap().path())
+      .filter(|path| path.extension().is_some_and(|extension| extension == "ort"))
+      .collect()
+  };
+  // rclip keeps caches written for other platforms, which CI restores into the shared data directory from other runners
+  for cache in caches() {
+    std::fs::remove_file(cache).unwrap();
+  }
   search(&["kitty"]);
-  let caches: Vec<PathBuf> = std::fs::read_dir(&model)
-    .unwrap()
-    .map(|entry| entry.unwrap().path())
-    .filter(|path| path.extension().is_some_and(|extension| extension == "ort"))
-    .collect();
+  let caches = caches();
   assert_eq!(caches.len(), 1, "{caches:?}");
   {
     let _model = Junk::new(&model.join("textual.onnx"));
