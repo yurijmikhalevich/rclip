@@ -442,6 +442,53 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
 
+  # Unraid checks releases/latest/download/rclip.plg for updates, which skips pre-releases.
+  unraid-plugin:
+    needs: [parse_tag, package]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: rclip-x86_64-unknown-linux-gnu
+          path: dist/
+      - name: Generate the plugin
+        env:
+          VERSION: ${{ needs.parse_tag.outputs.version }}
+        run: |
+          mkdir unraid
+          release-utils/unraid/plg.sh "$VERSION" dist/rclip-x86_64-unknown-linux-gnu.tar.gz > unraid/rclip.plg
+      # does what Unraid's plugin manager does, with the files this run built, since they aren't released yet
+      - name: Install, search and remove
+        env:
+          HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
+        run: |
+          python3 - <<'EOF'
+          import hashlib, subprocess, xml.etree.ElementTree as ET
+          built = {'.tar.gz': 'dist/rclip-x86_64-unknown-linux-gnu.tar.gz', '.png': 'resources/icon-512.png'}
+          for file in ET.parse('unraid/rclip.plg').iter('FILE'):
+            if file.find('URL') is None:
+              open(f"{file.get('Method', 'install')}.sh", 'w').write(file.find('INLINE').text)
+              continue
+            path = next(path for ext, path in built.items() if file.find('URL').text.endswith(ext))
+            assert hashlib.sha256(open(path, 'rb').read()).hexdigest() == file.find('SHA256').text, path
+            subprocess.run(['sudo', 'install', '-D', path, file.get('Name')], check=True)
+          EOF
+          sudo bash install.sh
+          sudo rclip cat 2>&1 | grep -F 'start the array first'
+          sudo mkdir /mnt/user && sudo mount -t tmpfs tmpfs /mnt/user
+          mkdir "$RUNNER_TEMP/images"
+          cp tests/e2e/images/cat.jpg "tests/e2e/images/boats on a lake.png" tests/e2e/images/tree.webp "$RUNNER_TEMP/images"
+          (cd "$RUNNER_TEMP/images" && sudo --preserve-env=HF_TOKEN rclip cat | tee /dev/stderr | sed -n 2p | grep -F cat.jpg)
+          sudo bash remove.sh
+          test ! -e /usr/local/bin/rclip
+          sudo test -f /mnt/user/appdata/rclip/db.sqlite3
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unraid-plugin
+          path: unraid/rclip.plg
+          if-no-files-found: error
+
   # Installing the Copilot CLI runs code from npm, so this job gets only COPILOT_GITHUB_TOKEN and a GITHUB_TOKEN that
   # can't write. It runs next to the builds, and if it fails, the release is published without highlights.
   highlights:
@@ -465,13 +512,14 @@ jobs:
           { echo 'notes<<EOF'; echo "$notes"; echo EOF; } >> "$GITHUB_OUTPUT"
 
   create_release:
-    needs: [parse_tag, highlights, libraw-source, wheel-test, rhel8-test, snap-test, windows-test]
+    needs: [parse_tag, highlights, libraw-source, wheel-test, rhel8-test, snap-test, windows-test, unraid-plugin]
     # A job is skipped when a job it needs fails, so every package's test must have succeeded. Only the
     # MSIs are skipped on purpose, for pre-releases.
     if: >-
       github.event_name == 'push' && !cancelled() &&
       needs.libraw-source.result == 'success' && needs.wheel-test.result == 'success' &&
       needs.rhel8-test.result == 'success' && needs.snap-test.result == 'success' &&
+      needs.unraid-plugin.result == 'success' &&
       (needs.windows-test.result == 'success' || needs.parse_tag.outputs.is_stable_version == 'false')
     runs-on: ubuntu-22.04
     permissions:
@@ -483,7 +531,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           # the packages, not the bare binaries they were made from
-          pattern: '{rclip-*,snap-*,windows-*,libraw-source}'
+          pattern: '{rclip-*,snap-*,windows-*,libraw-source,unraid-plugin}'
           path: artifacts/
           merge-multiple: true
       - name: Rename the snaps for the GitHub releases page
