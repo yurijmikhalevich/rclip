@@ -78,13 +78,14 @@ impl ModelFiles {
     }
     for entry in fs::read_dir(cache.parent().expect("model files live in a directory"))?.flatten() {
       if entry.file_name().to_string_lossy().starts_with(TEXTUAL_CACHE_PREFIX) {
-        // On Windows, a cache that another rclip process has mapped can't be removed, and is left behind.
+        // On Windows, a cache that another rclip process has mapped may not be removable, and is then left behind.
         fs::remove_file(entry.path()).ok();
       }
     }
     let partial = partial_path(&cache);
     // Fails fast where the cache can't be written, before ONNX Runtime does the work of writing it.
     fs::File::create(&partial)?;
+    eprintln!("preparing the text model so that searches start faster; this happens once");
     super::onnx::OnnxModel::write_cache(&self.textual(), &partial)?;
     fs::File::open(&partial)?.sync_all()?;
     fs::rename(&partial, &cache)?;
