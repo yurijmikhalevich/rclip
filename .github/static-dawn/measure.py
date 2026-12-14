@@ -64,6 +64,9 @@ images = os.path.join(work, "indexed")
 write_images(images, 20)
 # downloads the model and indexes the folder that searches run in
 run([binaries["cpu"], "--index-only"], images)
+# each build writes its own cache of the text model on its first search
+for binary in binaries.values():
+  run([binary, "-n", "cat"], images)
 
 results = {}
 for round_ in range(5):

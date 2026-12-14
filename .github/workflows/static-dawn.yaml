@@ -248,13 +248,17 @@ jobs:
             perf stat -r 60 -e task-clock,page-faults "../rclip-$name" -n cat 2>&1 > /dev/null | grep -E 'task-clock|page-faults|elapsed'
           done
 
-  # rclip 5.0.0's release zip against the same zip from PR #449's release run (49102211833), which has WebGPU linked in
-  # and dxcompiler.dll next to rclip.exe, both run without --gpu
-  measure-windows-release:
+  # A release's packages against the same packages from PR #449's release run, which have WebGPU linked in and, on
+  # Windows, dxcompiler.dll next to rclip.exe, all run without --gpu
+  measure-release:
     strategy:
       fail-fast: false
       matrix:
         include:
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
           - runner: windows-2022
             target: x86_64-pc-windows-msvc
           - runner: windows-11-arm
@@ -262,6 +266,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       GH_TOKEN: ${{ github.token }}
+      RELEASE: v5.0.2
+      PR_RUN: 49204065179
+      EXE: ${{ contains(matrix.target, 'windows') && '.exe' || '' }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -270,32 +277,58 @@ jobs:
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: hyperfine
-      - name: Download both zips
+      - name: Download both packages
         run: |
-          gh release download v5.0.0 -p "rclip-${{ matrix.target }}.zip" -O old.zip
-          gh run download 49102211833 -n "rclip-${{ matrix.target }}" -D new
-          7z x -bso0 old.zip -oold
-          7z x -bso0 "new/rclip-${{ matrix.target }}.zip" -onew
-          cp "old/rclip-${{ matrix.target }}/rclip.exe" rclip-cpu.exe
+          name="rclip-${{ matrix.target }}"
+          if [ -n "$EXE" ]; then archive="$name.zip"; else archive="$name.tar.gz"; fi
+          gh release download "$RELEASE" -p "$archive" -O "old-$archive"
+          gh run download "$PR_RUN" -n "$name" -D new
+          mkdir old
+          if [ -n "$EXE" ]; then
+            7z x -bso0 "old-$archive" -oold
+            7z x -bso0 "new/$archive" -onew
+          else
+            tar xzf "old-$archive" -C old
+            tar xzf "new/$archive" -C new
+          fi
+          cp "old/$name/rclip$EXE" "rclip-cpu$EXE"
           mkdir webgpu
-          cp new/rclip-${{ matrix.target }}/{rclip.exe,dxcompiler.dll} webgpu/
-          ls -l rclip-cpu.exe webgpu
-          ./rclip-cpu.exe --version
-          ./webgpu/rclip.exe --version
+          cp "new/$name/"* webgpu/
+          ls -l "rclip-cpu$EXE" webgpu
+          "./rclip-cpu$EXE" --version
+          "./webgpu/rclip$EXE" --version
       - name: Compare peak memory and time of starting, searching and indexing, alternating which binary goes first
-        run: python -I .github/static-dawn/measure.py rclip-cpu.exe webgpu/rclip.exe
+        run: python -I .github/static-dawn/measure.py "rclip-cpu$EXE" "webgpu/rclip$EXE"
       - name: Compare starting and searching with hyperfine
         env:
           RCLIP_DATADIR: ${{ runner.temp }}/rclip-data
         run: |
           python -I .github/static-dawn/measure.py images images 50
           cd images
-          ../rclip-cpu.exe --index-only
+          "../rclip-cpu$EXE" --index-only
           for round in 1 2 3 4 5 6 7 8 9 10; do
-            if [ $((round % 2)) = 1 ]; then commands=("../rclip-cpu.exe --version" "../webgpu/rclip.exe --version"); else commands=("../webgpu/rclip.exe --version" "../rclip-cpu.exe --version"); fi
+            if [ $((round % 2)) = 1 ]; then order="../rclip-cpu$EXE ../webgpu/rclip$EXE"; else order="../webgpu/rclip$EXE ../rclip-cpu$EXE"; fi
+            commands=()
+            for binary in $order; do commands+=("$binary --version"); done
             hyperfine -N --warmup 10 --runs 100 --style basic "${commands[@]}" | grep -E 'Benchmark|Time'
           done
-          for round in 1 2 3; do
-            if [ $((round % 2)) = 1 ]; then commands=("../rclip-cpu.exe -n cat" "../webgpu/rclip.exe -n cat"); else commands=("../webgpu/rclip.exe -n cat" "../rclip-cpu.exe -n cat"); fi
+          for round in 1 2 3 4 5 6; do
+            if [ $((round % 2)) = 1 ]; then order="../rclip-cpu$EXE ../webgpu/rclip$EXE"; else order="../webgpu/rclip$EXE ../rclip-cpu$EXE"; fi
+            commands=()
+            for binary in $order; do commands+=("$binary -n cat"); done
             hyperfine -N --warmup 3 --runs 30 --style basic "${commands[@]}" | grep -E 'Benchmark|Time'
+          done
+      - name: Count page faults
+        if: runner.os == 'Linux'
+        env:
+          RCLIP_DATADIR: ${{ runner.temp }}/rclip-data
+        run: |
+          sudo apt-get install -y --no-install-recommends "linux-tools-$(uname -r)" linux-tools-common
+          sudo sysctl -w kernel.perf_event_paranoid=-1
+          cd images
+          for binary in ../rclip-cpu ../webgpu/rclip; do
+            echo "== $binary --version"
+            perf stat -r 300 -e task-clock,page-faults "$binary" --version 2>&1 > /dev/null | grep -E 'task-clock|page-faults|elapsed'
+            echo "== $binary -n cat"
+            perf stat -r 60 -e task-clock,page-faults "$binary" -n cat 2>&1 > /dev/null | grep -E 'task-clock|page-faults|elapsed'
           done
