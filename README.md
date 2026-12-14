@@ -46,9 +46,8 @@ Run the same commands to update it.
 
 In **Plugins › Install Plugin**, install
 `https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip.plg`. Unraid updates it
-from **Plugins**. rclip keeps its model and indexes on the array, in `/mnt/user/appdata/rclip`, so
-it only runs while the array is started. To keep them elsewhere, such as on a pool, add a line like
-`DATADIR="/mnt/cache/rclip"` to `/boot/config/plugins/rclip/rclip.cfg`.
+from **Plugins**. rclip keeps its model and indexes in `/mnt/user/appdata/rclip`. To keep them
+elsewhere, add a line like `DATADIR="/mnt/cache/rclip"` to `/boot/config/plugins/rclip/rclip.cfg`.
 
 #### Snap
 
