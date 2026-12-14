@@ -226,6 +226,8 @@ rclip --json -t 2 "search query"
 - The exit code is `0` on success, `2` for invalid arguments, and `1` for other errors.
 - Each run first checks the index for changes; for several queries in a row with no image changes, pass `-n` to skip the check.
 
+To teach an agent to use **rclip**, install [its skill](skills/rclip). In Claude Code, run `/plugin install rclip --marketplace yurijmikhalevich/rclip`; in other agents that support [Agent Skills](https://agentskills.io), run `npx skills add yurijmikhalevich/rclip`.
+
 ### Interactive terminal UI
 
 Open the interactive UI and type a query:

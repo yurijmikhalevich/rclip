@@ -1,0 +1,11 @@
+{
+  "name": "rclip",
+  "version": "5.0.2",
+  "description": "Let Claude find images by what they show, locally, with rclip",
+  "author": { "name": "Yurij Mikhalevich" },
+  "homepage": "https://github.com/yurijmikhalevich/rclip",
+  "repository": "https://github.com/yurijmikhalevich/rclip",
+  "license": "MIT",
+  "keywords": ["image-search", "photos", "clip", "semantic-search", "offline"],
+  "icon": "./icon.png"
+}
