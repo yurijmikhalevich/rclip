@@ -2,4 +2,4 @@
 
 This [Agent Skill](https://agentskills.io) teaches AI agents to use [rclip](https://github.com/yurijmikhalevich/rclip), a command-line tool that finds images on your computer, external drive, or NAS by what they show. Ask the agent to find photos of the beach, screenshots that show an error dialog, or pictures similar to one you have. rclip runs a CLIP model locally, so no image leaves your machine.
 
-The skill needs rclip 5 or later. [rclip's README](https://github.com/yurijmikhalevich/rclip#installation) explains how to set it up, and how to [add this skill to an agent](https://github.com/yurijmikhalevich/rclip#ai-agents).
+The skill needs rclip 5 or later. [rclip's README](https://github.com/yurijmikhalevich/rclip) explains how to set it up, and how to [add this skill to an agent](https://github.com/yurijmikhalevich/rclip#ai-agents).

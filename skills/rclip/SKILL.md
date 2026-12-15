@@ -7,9 +7,9 @@ description: Find images on the user's computer, external drive, or NAS by what 
 
 rclip ranks the images in the current directory and its subdirectories by how well they match a query. It runs a CLIP model locally, so no image leaves the machine.
 
-## Install
+## Requirements
 
-Check with `rclip --version`: this skill needs rclip 5 or later. If it's missing or older, ask the user before installing it, then use the command for their system from https://github.com/yurijmikhalevich/rclip#installation.
+Run `rclip --version` to check that rclip 5 or later is available. If it isn't, tell the user that this skill needs rclip 5 or later: https://github.com/yurijmikhalevich/rclip.
 
 ## Search
 
