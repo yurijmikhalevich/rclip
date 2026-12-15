@@ -10,5 +10,5 @@
   "privacyPolicyUrl": "https://github.com/yurijmikhalevich/rclip#privacy",
   "license": "MIT",
   "keywords": ["image-search", "photos", "clip", "semantic-search", "offline"],
-  "icon": "./.claude-plugin/icon.png"
+  "icon": "./.claude-plugin/icon.svg"
 }
