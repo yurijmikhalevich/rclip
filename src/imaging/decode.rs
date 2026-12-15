@@ -151,7 +151,7 @@ mod tests {
   #[cfg(target_os = "macos")]
   #[test]
   fn detects_heic_images_by_their_contents() {
-    let image = decode(include_bytes!("../../tests/e2e/images heic/bee.heic"), "jpg", None, None).unwrap();
+    let image = decode(include_bytes!("../../tests/images/heic/bee.heic"), "jpg", None, None).unwrap();
     assert_eq!((image.width, image.height), (384, 256));
   }
 

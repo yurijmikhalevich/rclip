@@ -1,3 +1,7 @@
 [submodule "vendor/libraw"]
 	path = vendor/libraw
 	url = https://github.com/LibRaw/LibRaw.git
+[submodule "tests/images"]
+	path = tests/images
+	url = https://github.com/yurijmikhalevich/rclip-test-images.git
+	shallow = true

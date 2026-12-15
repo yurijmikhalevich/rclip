@@ -193,7 +193,10 @@ jobs:
     runs-on: ${{ matrix.runner }}
     container: quay.io/rockylinux/rockylinux:8@sha256:e8a49c5403b687db05d4d67333fa45808fbe74f36e683cec7abb1f7d0f2338c6
     steps:
+      # without git, the checkout downloads an archive, which has no submodules
+      - run: dnf install -y git-core
       - uses: actions/checkout@v6
+      - run: git submodule update --init tests/images
       - uses: actions/download-artifact@v8
         with:
           name: rclip-${{ matrix.target }}
@@ -206,7 +209,7 @@ jobs:
         run: |
           tar xzf dist/rclip-*.tar.gz -C dist
           mkdir "$RUNNER_TEMP/images"
-          cp tests/e2e/images/cat.jpg "tests/e2e/images/boats on a lake.png" tests/e2e/images/tree.webp "$RUNNER_TEMP/images"
+          cp tests/images/formats/cat.jpg "tests/images/formats/boats on a lake.png" tests/images/formats/tree.webp "$RUNNER_TEMP/images"
           cd "$RUNNER_TEMP/images"
           "$GITHUB_WORKSPACE"/dist/rclip-*/rclip cat | tee /dev/stderr | sed -n 2p | grep -F cat.jpg
 
@@ -448,6 +451,7 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v6
+      - run: git submodule update --init tests/images
       - uses: actions/download-artifact@v8
         with:
           name: rclip-x86_64-unknown-linux-gnu
@@ -478,7 +482,7 @@ jobs:
           sudo rclip cat 2>&1 | grep -F 'start the array first'
           sudo mkdir /mnt/user && sudo mount -t tmpfs tmpfs /mnt/user
           mkdir "$RUNNER_TEMP/images"
-          cp tests/e2e/images/cat.jpg "tests/e2e/images/boats on a lake.png" tests/e2e/images/tree.webp "$RUNNER_TEMP/images"
+          cp tests/images/formats/cat.jpg "tests/images/formats/boats on a lake.png" tests/images/formats/tree.webp "$RUNNER_TEMP/images"
           (cd "$RUNNER_TEMP/images" && sudo --preserve-env=HF_TOKEN rclip cat | tee /dev/stderr | sed -n 2p | grep -F cat.jpg)
           sudo bash remove.sh
           test ! -e /usr/local/bin/rclip

@@ -64,7 +64,7 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends qemu-user
           mkdir "$RUNNER_TEMP/old-cpu"
-          cp tests/e2e/images/cat.jpg "tests/e2e/images/boats on a lake.png" tests/e2e/images/tree.webp "$RUNNER_TEMP/old-cpu"
+          cp tests/images/formats/cat.jpg "tests/images/formats/boats on a lake.png" tests/images/formats/tree.webp "$RUNNER_TEMP/old-cpu"
           cd "$RUNNER_TEMP/old-cpu"
           qemu-x86_64 -cpu Opteron_G1 "$GITHUB_WORKSPACE/target/release/rclip" cat | tee /dev/stderr | sed -n 2p | grep -F cat.jpg
 
@@ -77,8 +77,9 @@ jobs:
         os: [ubuntu-24.04, macos-26]
     runs-on: ${{ matrix.os }}
     steps:
-      # without submodules, so the build can't fall back to the bundled LibRaw
+      # without LibRaw's submodule, so the build can't fall back to the bundled LibRaw
       - uses: actions/checkout@v6
+      - run: git submodule update --init tests/images
       - name: Install ONNX Runtime and LibRaw with Homebrew
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
