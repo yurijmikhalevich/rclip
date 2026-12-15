@@ -135,6 +135,20 @@ Or download and run the installer for [x64](https://github.com/yurijmikhalevich/
   ```
 </details>
 
+### AI agents
+
+To teach your AI agent to use **rclip**, install [its skill](skills/rclip). In Claude Code:
+
+```
+/plugin install rclip --marketplace yurijmikhalevich/rclip
+```
+
+In other agents that support [Agent Skills](https://agentskills.io):
+
+```bash
+npx skills add yurijmikhalevich/rclip
+```
+
 ## Usage
 
 Search the current directory with a natural-language query:
@@ -226,7 +240,7 @@ rclip --json -t 2 "search query"
 - The exit code is `0` on success, `2` for invalid arguments, and `1` for other errors.
 - Each run first checks the index for changes; for several queries in a row with no image changes, pass `-n` to skip the check.
 
-To teach an agent to use **rclip**, install [its skill](skills/rclip). In Claude Code, run `/plugin install rclip --marketplace yurijmikhalevich/rclip`; in other agents that support [Agent Skills](https://agentskills.io), run `npx skills add yurijmikhalevich/rclip`.
+To teach an agent to use **rclip**, install [its skill](#ai-agents).
 
 ### Interactive terminal UI
 
