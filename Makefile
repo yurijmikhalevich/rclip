@@ -31,6 +31,7 @@ release:
 	cargo update --offline --workspace
 	$(SED) -i "s/version: .*/version: $(VERSION)/" snap/snapcraft.yaml
 	$(SED) -i -e "s/^version: .*/version: $(VERSION)/" -e "s/^date-released: .*/date-released: $$(date +%F)/" CITATION.cff
+	$(SED) -i 's/"version": ".*"/"version": "$(VERSION)"/' skills/rclip/.claude-plugin/plugin.json gemini-extension.json
 	git commit -am "release: v$(VERSION)"
 	git push origin $$(git branch --show-current)
 	git tag v$(VERSION)
