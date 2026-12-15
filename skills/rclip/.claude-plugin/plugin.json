@@ -6,6 +6,7 @@
   "author": { "name": "Yurij Mikhalevich" },
   "homepage": "https://github.com/yurijmikhalevich/rclip",
   "repository": "https://github.com/yurijmikhalevich/rclip",
+  "supportUrl": "https://github.com/yurijmikhalevich/rclip/discussions/new/choose",
   "license": "MIT",
   "keywords": ["image-search", "photos", "clip", "semantic-search", "offline"],
   "icon": "./.claude-plugin/icon.png"
