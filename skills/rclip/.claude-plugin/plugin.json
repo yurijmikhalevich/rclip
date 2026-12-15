@@ -7,5 +7,5 @@
   "repository": "https://github.com/yurijmikhalevich/rclip",
   "license": "MIT",
   "keywords": ["image-search", "photos", "clip", "semantic-search", "offline"],
-  "icon": "./icon.png"
+  "icon": "./.claude-plugin/icon.png"
 }
