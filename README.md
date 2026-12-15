@@ -316,6 +316,10 @@ It also indexes RAW formats: `3fr`, `arw`, `cr2`, `cr3`, `dng`, `erf`, `iiq`, `m
 
 **rclip** currently uses [OpenCLIP's ViT-B/32 model](https://github.com/mlfoundations/open_clip/blob/55794d65a14dfc547a9ed3514145dd68ccc939e9/README.md), based on OpenAI's CLIP architecture, to embed images and text in a shared space, and ranks images by similarity to the query embedding, all on your machine.
 
+## Privacy
+
+rclip collects no data. Your images, queries, and index stay on your machine, and rclip sends no telemetry. It connects to the internet only to download its model from Hugging Face on the first run, and to fetch an image when you pass a URL as a query. When an AI agent runs rclip for you, the agent sees the results, and its own privacy policy covers them.
+
 ## Get help
 
 https://github.com/yurijmikhalevich/rclip/discussions/new/choose
