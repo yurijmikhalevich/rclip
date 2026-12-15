@@ -24,7 +24,7 @@ Run rclip from the narrowest folder that holds the images, in a subshell so the 
 - Exit codes: `0` success, `2` invalid arguments, `1` other errors.
 - Scores only rank the results of one query; they aren't probabilities, so don't filter by a fixed threshold or compare scores across queries.
 - Write the query in English as a description of what the image shows, e.g. `"a red car parked in snow"`, not as an instruction like `"find red cars"`.
-- If you can view images, open the top results to confirm they match before reporting them, and don't trust lower-ranked results without checking.
+- rclip returns results even when nothing matches. If you can view images, open the top results to confirm they match before reporting them, and don't trust lower-ranked results without checking; if you can't, present them as the closest matches, not as confirmed ones.
 
 ## Query syntax
 
@@ -34,7 +34,7 @@ Run rclip from the narrowest folder that holds the images, in a subshell so the 
 
 ## Indexing
 
-- The first run downloads the model once and indexes every image under the current directory. Speed depends on the hardware: an Apple M1 Max indexes 50,000 images in about 7 minutes, while a NAS with a low-power Celeron took 10 hours for 86,000 photos. If indexing will likely take more than a few minutes, tell the user, and consider running `rclip --index-only` there in the background, so a command timeout doesn't interrupt it, and wait for it to finish before searching.
+- The first run downloads the model once, which needs internet access, and indexes every image under the current directory. Speed depends on the hardware: an Apple M1 Max indexes about 50,000 images in 7 minutes, and low-power CPUs, like a NAS's, are much slower. If indexing will likely take more than a few minutes, tell the user, and consider running `rclip --index-only` there in the background, so a command timeout doesn't interrupt it, and wait for it to finish before searching.
 - The index is shared: a folder already indexed as part of a parent folder isn't indexed again.
 - Every run checks the folder for added, changed, or removed images. For several queries in a row with no file changes, pass `-n` to skip the check.
 - Skip files with gitignore patterns, e.g. `--exclude '*.png' --exclude Archive/`. Hidden files and directories are skipped by default.
