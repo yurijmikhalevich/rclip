@@ -137,7 +137,7 @@ Or download and run the installer for [x64](https://github.com/yurijmikhalevich/
 
 ### AI agents
 
-To teach your AI agent to use **rclip**, install [its skill](skills/rclip). In Claude Code:
+To teach your AI agent to use rclip, install [its skill](skills/rclip). In Claude Code:
 
 ```
 /plugin install rclip --marketplace yurijmikhalevich/rclip
@@ -234,13 +234,13 @@ rclip --json -t 2 "search query"
 # [{"score": 0.297, "filepath": "/photos/sunrise-beach.jpg"}, {"score": 0.286, "filepath": "/photos/dawn-walk.png"}]
 ```
 
-- **rclip** searches the current directory and its subdirectories.
+- rclip searches the current directory and its subdirectories.
 - stdout contains only the results; progress, warnings, and errors go to stderr.
 - If the directory has no images, the array is empty.
 - The exit code is `0` on success, `2` for invalid arguments, and `1` for other errors.
 - Each run first checks the index for changes; for several queries in a row with no image changes, pass `-n` to skip the check.
 
-To teach an agent to use **rclip**, install [its skill](#ai-agents).
+To teach an agent to use rclip, install [its skill](#ai-agents).
 
 ### Interactive terminal UI
 
@@ -295,26 +295,26 @@ Run `rclip --help` (`-h`) to see this list in your terminal.
 | `--no-indexing`, `--skip-index`, `--skip-indexing`, `-n` | Skip updating the index. Use only when no images were added, changed, or removed since the last run. |
 | `--index-only` | Only update the index, without searching. Accepts only the indexing options `--indexing-batch-size`, `--exclude`, and `--max-image-megapixels`. |
 | `--indexing-batch-size`, `-b` `N` | Image batch size for indexing. Larger values may slightly speed up indexing on some hardware but use more RAM. Default: `8`. |
-| `--exclude` `PATTERN` | Skip files and directories matching a [gitignore pattern](https://git-scm.com/docs/gitignore#_pattern_format), matched from the current directory, with `/` between folders, and ignoring case, e.g. `--exclude '*.png'` or `--exclude Archive/`. Can be used multiple times. By default, **rclip** skips hidden files and directories, which are usually OS metadata, `@eaDir`, `node_modules`, `System Volume Information`, `$RECYCLE.BIN`, Synology's `#recycle` and `#snapshot`, QNAP's `@Recycle` and `@Recently-Snapshot`, Lightroom's `*.lrdata` and `*.lrlibrary` and macOS Photos' `*.photoslibrary` libraries, and Nextcloud's `appdata_*` folders, whose previews are copies of photos; a pattern starting with `!` indexes them anyway, e.g. `--exclude '!.*'`. Excluded images that are already indexed stay in the index but don't show up in results. |
+| `--exclude` `PATTERN` | Skip files and directories matching a [gitignore pattern](https://git-scm.com/docs/gitignore#_pattern_format), matched from the current directory, with `/` between folders, and ignoring case, e.g. `--exclude '*.png'` or `--exclude Archive/`. Can be used multiple times. By default, rclip skips hidden files and directories, which are usually OS metadata, `@eaDir`, `node_modules`, `System Volume Information`, `$RECYCLE.BIN`, Synology's `#recycle` and `#snapshot`, QNAP's `@Recycle` and `@Recently-Snapshot`, Lightroom's `*.lrdata` and `*.lrlibrary` and macOS Photos' `*.photoslibrary` libraries, and Nextcloud's `appdata_*` folders, whose previews are copies of photos; a pattern starting with `!` indexes them anyway, e.g. `--exclude '!.*'`. Excluded images that are already indexed stay in the index but don't show up in results. |
 | `--max-image-megapixels` `MP` | Maximum size, in megapixels, an image may have to be indexed. Larger images are skipped to avoid running out of memory on huge or maliciously crafted images. Pass `none` to disable the limit. Default: chosen automatically based on the available memory. |
-| `--version`, `-v` | Print the **rclip** version and exit. |
+| `--version`, `-v` | Print the rclip version and exit. |
 | `--help`, `-h` | Show the help message and exit. |
 
 The output modes `--interactive`/`--force-interactive`, `--preview`/`--force-preview`, `--filepath-only`, `--null`, and `--json` are mutually exclusive.
 
 ## FAQ
 
-### Which formats does **rclip** support?
+### Which formats does rclip support?
 
-**rclip** always indexes the following image formats: `jpg`, `jpeg`, `png`, `webp`, `tiff`, `tif`, `bmp`, `gif`, `jp2`, `jxl`, `pnm`, `pbm`, `pgm`, and `ppm`.
+rclip always indexes the following image formats: `jpg`, `jpeg`, `png`, `webp`, `tiff`, `tif`, `bmp`, `gif`, `jp2`, `jxl`, `pnm`, `pbm`, `pgm`, and `ppm`.
 
-**rclip** decodes HEIC with the system's codec when one is available; it doesn't bundle one. The snap can't use the system's codec, so it skips HEIC images.
+rclip decodes HEIC with the system's codec when one is available; it doesn't bundle one. The snap can't use the system's codec, so it skips HEIC images.
 
 It also indexes RAW formats: `3fr`, `arw`, `cr2`, `cr3`, `dng`, `erf`, `iiq`, `mos`, `mrw`, `nef`, `nrw`, `orf`, `pef`, `raf`, `rw2`, and `srw`. A RAW file is skipped if an image with the same name, such as the JPEG a camera saves next to it, sits in the same directory, so the shot doesn't show up twice. To index the RAW files instead, exclude the other images, e.g. `--exclude '*.jpg'`; to skip RAW files, exclude them, e.g. `--exclude '*.cr2'`.
 
-### How does **rclip** work?
+### How does rclip work?
 
-**rclip** currently uses [OpenCLIP's ViT-B/32 model](https://github.com/mlfoundations/open_clip/blob/55794d65a14dfc547a9ed3514145dd68ccc939e9/README.md), based on OpenAI's CLIP architecture, to embed images and text in a shared space, and ranks images by similarity to the query embedding, all on your machine.
+rclip currently uses [OpenCLIP's ViT-B/32 model](https://github.com/mlfoundations/open_clip/blob/55794d65a14dfc547a9ed3514145dd68ccc939e9/README.md), based on OpenAI's CLIP architecture, to embed images and text in a shared space, and ranks images by similarity to the query embedding, all on your machine.
 
 ## Privacy
 
@@ -332,7 +332,7 @@ This repository follows the [Conventional Commits](https://www.conventionalcommi
 
 ### Building from the source code
 
-Building **rclip** needs [Rust](https://rustup.rs/) 1.100.1 or newer, a C/C++ compiler, and [CMake](https://cmake.org/). On Linux, it also needs pkg-config and the OpenSSL development files, which the build uses to download ONNX Runtime (`sudo apt install pkg-config libssl-dev` on Debian and Ubuntu), and glibc 2.38 or newer, which the downloaded ONNX Runtime needs (Ubuntu 24.04 or later, for example).
+Building rclip needs [Rust](https://rustup.rs/) 1.100.1 or newer, a C/C++ compiler, and [CMake](https://cmake.org/). On Linux, it also needs pkg-config and the OpenSSL development files, which the build uses to download ONNX Runtime (`sudo apt install pkg-config libssl-dev` on Debian and Ubuntu), and glibc 2.38 or newer, which the downloaded ONNX Runtime needs (Ubuntu 24.04 or later, for example).
 
 ```bash
 git clone --recurse-submodules git@github.com:yurijmikhalevich/rclip.git
