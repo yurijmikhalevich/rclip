@@ -9,7 +9,7 @@ rclip ranks the images in the current directory and its subdirectories by how we
 
 ## Requirements
 
-Run `rclip --version` to check that rclip 5 or later is available. If it isn't, tell the user that this skill needs rclip 5 or later: https://github.com/yurijmikhalevich/rclip.
+Run `rclip --version` to check that rclip 5 or later is available: https://github.com/yurijmikhalevich/rclip.
 
 ## Search
 
