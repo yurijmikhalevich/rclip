@@ -1,0 +1,13 @@
+{
+  "name": "rclip",
+  "description": "Find images by what they show, locally, with rclip",
+  "owner": {
+    "name": "Yurij Mikhalevich"
+  },
+  "plugins": [
+    {
+      "name": "rclip",
+      "source": "./skills/rclip"
+    }
+  ]
+}
