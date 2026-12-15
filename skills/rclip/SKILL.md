@@ -9,7 +9,7 @@ rclip ranks the images in the current directory and its subdirectories by how we
 
 ## Install
 
-Check with `rclip --version`: this skill needs rclip 5 or later. If it's missing or older, ask the user before installing it, then use the command for their system from https://github.com/yurijmikhalevich/rclip#installation, e.g. `brew install yurijmikhalevich/tap/rclip` on macOS or `scoop install rclip` on Windows.
+Check with `rclip --version`: this skill needs rclip 5 or later. If it's missing or older, ask the user before installing it, then use the command for their system from https://github.com/yurijmikhalevich/rclip#installation.
 
 ## Search
 
