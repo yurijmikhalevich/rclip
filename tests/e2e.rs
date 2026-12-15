@@ -32,6 +32,10 @@ fn fixtures() -> PathBuf {
   Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("e2e")
 }
 
+fn test_images() -> PathBuf {
+  Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("images")
+}
+
 fn rclip() -> Command {
   Command::new(std::env::var_os("RCLIP_TEST_RCLIP").unwrap_or_else(|| env!("CARGO_BIN_EXE_rclip").into()))
 }
@@ -139,15 +143,15 @@ fn snapshots_let_near_ties_swap_but_keep_each_image_s_score() {
 }
 
 fn images() -> PathBuf {
-  fixtures().join("images")
+  test_images().join("formats")
 }
 
 fn nested() -> PathBuf {
-  fixtures().join("images nested directories")
+  test_images().join("nested directories")
 }
 
 fn raw() -> PathBuf {
-  fixtures().join("images raw")
+  test_images().join("raw")
 }
 
 fn results(output: &str) -> Vec<(String, f64)> {
@@ -244,7 +248,7 @@ fn search_formats() {
 #[test]
 fn search_heic() {
   let run = Run::new();
-  let directory = fixtures().join("images heic");
+  let directory = test_images().join("heic");
   let indexing = String::from_utf8(run.rclip(&directory, &["bee"]).stderr).unwrap();
   // rclip decodes HEIC with the operating system's codec, which Windows doesn't always have
   if cfg!(windows) && indexing.contains("Windows has no working HEIF decoder") {
@@ -262,7 +266,7 @@ fn search_heic() {
 
 #[test]
 fn search_jxl() {
-  let (success, output) = Run::new().output(&fixtures().join("images jxl"), &["bee"]);
+  let (success, output) = Run::new().output(&test_images().join("jxl"), &["bee"]);
   assert!(success, "{output}");
   let results = results(&output);
   let names: Vec<_> = results.iter().map(|(path, _)| path.trim_start_matches("<test_images_dir>")).collect();
@@ -422,12 +426,12 @@ fn indexes_raw_if_the_png_named_the_same_way_is_excluded() {
 fn can_read_raw_images() {
   for (query, file, snapshot) in [
     ("green ears of rye", "DSC08882.ARW", "test_can_read_arw_images"),
-    ("dragon in a cave", "RAW_CANON_400D_ARGB.CR2", "test_can_read_cr2_images"),
+    ("red half-timbered houses in the snow", "RAW_CANON_EOS_400D.CR2", "test_can_read_cr2_images"),
     ("two parrots on a tree branch", "DSC03671.dng", "test_can_read_dng_images"),
     ("a bowl of tomatoes, potatoes, and a lemon", "RAW_CANON_EOS_R5.CR3", "test_can_read_cr3_images"),
     ("a lake in a mountain valley", "RAW_NIKON_D1X.NEF", "test_can_read_nef_images"),
     ("green leaves", "RAW_OLYMPUS_E-10.ORF", "test_can_read_orf_images"),
-    ("a red wooden house", "RAW_FUJIFILM_FINEPIX_S5000.RAF", "test_can_read_raf_images"),
+    ("a red wooden house with a balcony", "RAW_FUJIFILM_FINEPIX_S5000.RAF", "test_can_read_raf_images"),
     ("yellow autumn bushes", "RAW_PANASONIC_DMC-LX7.RW2", "test_can_read_rw2_images"),
   ] {
     let output = snapshot_test(&raw(), &[query], snapshot);
@@ -437,7 +441,7 @@ fn can_read_raw_images() {
 
 #[test]
 fn unicode_filepaths() {
-  snapshot_test(&fixtures().join("images unicode"), &["鳥"], "test_unicode_filepaths");
+  snapshot_test(&test_images().join("unicode"), &["鳥"], "test_unicode_filepaths");
 }
 
 #[test]

@@ -163,7 +163,7 @@ Pass an image path or URL as the query to find similar images. Relative paths **
 cd photos && rclip ./cat.jpg
 
 # or a URL
-cd photos && rclip https://raw.githubusercontent.com/yurijmikhalevich/rclip/main/tests/e2e/images/cat.jpg
+cd photos && rclip https://raw.githubusercontent.com/yurijmikhalevich/rclip-test-images/main/formats/cat.jpg
 ```
 
 Video demo: https://www.youtube.com/watch?v=1YQZKeCBxWM.

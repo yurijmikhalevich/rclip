@@ -176,7 +176,7 @@ mod tests {
   #[test]
   fn uses_the_preview_for_thumbnails_smaller_than_the_model_input() {
     // The embedded preview is 1616x1080, so a 1/4 reduction keeps it at least IMAGE_SIZE tall.
-    let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/e2e/images raw/boats on a lake.ARW")).unwrap();
+    let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/images/raw/boats on a lake.ARW")).unwrap();
     let image = decode(&data, None, Some(64)).unwrap();
     assert_eq!((image.width, image.height), (404, 270));
   }
@@ -205,7 +205,7 @@ mod tests {
   #[test]
   fn applies_the_pixel_limit_to_the_sensor_before_processing() {
     // This DNG has no JPEG preview, so decoding it means processing its 3920x2638 sensor data.
-    let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/e2e/images raw/RAW_LEICA_M8.DNG")).unwrap();
+    let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/images/raw/RAW_LEICA_M8.DNG")).unwrap();
     let result = decode(&data, Some(10_000_000), None);
     assert!(matches!(result, Err(ImageError::TooLarge { pixels: 10_340_960, limit: 10_000_000 })));
   }

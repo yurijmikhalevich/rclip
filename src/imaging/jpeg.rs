@@ -145,7 +145,7 @@ mod tests {
 
   #[test]
   fn decodes_truncated_files_like_pillow() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/e2e/images/cat.jpg");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/images/formats/cat.jpg");
     let data = std::fs::read(path).unwrap();
     let image = decode(&data[..data.len() / 2], None, None).unwrap();
     assert_eq!((image.width, image.height), (384, 256));
@@ -165,7 +165,7 @@ mod tests {
 
   #[test]
   fn drafts_the_largest_reduction_that_keeps_the_minimum_side() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/e2e/images/cat.jpg");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/images/formats/cat.jpg");
     let data = std::fs::read(path).unwrap();
     let size = |min_side| {
       let image = decode(&data, None, Some(min_side)).unwrap();

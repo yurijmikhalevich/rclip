@@ -179,7 +179,7 @@ mod tests {
   #[ignore = "needs the system's libheif"]
   fn decodes_an_av1_coded_heif_image() {
     let image = decode(include_bytes!("../../../tests/fixtures/av1.heif"), "heic", None, None).unwrap();
-    let expected = decode(include_bytes!("../../../tests/e2e/images heic/bee.jpg"), "jpg", None, None).unwrap();
+    let expected = decode(include_bytes!("../../../tests/images/heic/bee.jpg"), "jpg", None, None).unwrap();
     assert_eq!((image.width, image.height), (expected.width, expected.height));
     let difference: usize = image
       .pixels
