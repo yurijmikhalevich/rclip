@@ -1,4 +1,5 @@
 mod app;
+mod complete;
 mod images;
 mod query;
 mod transfer;
@@ -208,6 +209,7 @@ impl Session<'_> {
       match effect {
         Effect::Quit => return Ok(true),
         Effect::Request(generation, request) => self.worker.request(generation, request),
+        Effect::Complete(path) => self.app.complete(complete::completions(&path)),
         Effect::CopyPath(filepath) => {
           let mut stdout = std::io::stdout();
           stdout.write_all(transfer::osc52_copy(&filepath).as_bytes())?;

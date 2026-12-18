@@ -661,6 +661,31 @@ esac
     tui.quit();
   }
 
+  #[test]
+  fn tab_completes_paths() {
+    let run = Run::new();
+    let directory = test_images(&["books.jpg", "black kitty.jpeg"]);
+    let photos = directory.path().join("My Photos");
+    std::fs::create_dir(&photos).unwrap();
+    for name in ["cat.jpg", "camera.jpg"] {
+      std::fs::rename(test_images(&[name]).path().join(name), photos.join(name)).unwrap();
+    }
+    std::fs::write(photos.join("cats.txt"), "").unwrap();
+    let expected = labels(&run, directory.path(), &["kitty", "-", "./My Photos/cat.jpg"]);
+    let mut tui = Tui::start(tui_command(&run, directory.path(), directory.path()), true);
+    tui.send("kitty - ./My\t");
+    tui.wait_for("kitty - \"./My Photos/\"");
+    // Both images start with "ca", which is completed, and are offered to choose from.
+    tui.send("c\t");
+    tui.wait_for("kitty - \"./My Photos/ca\" ");
+    tui.wait_for(" camera.jpg ");
+    assert!(tui.screen().contains(" cat.jpg ") && !tui.screen().contains("cats.txt"));
+    tui.send("\t\t\r");
+    tui.wait_for("kitty - \"./My Photos/cat.jpg\"");
+    search(&mut tui, "\r", &expected);
+    tui.quit();
+  }
+
   fn clipboard_png() -> Vec<u8> {
     if cfg!(target_os = "macos") {
       let output = Command::new("osascript").args(["-e", "the clipboard as «class PNGf»"]).output().unwrap();
