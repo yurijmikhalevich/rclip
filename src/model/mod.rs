@@ -4,7 +4,9 @@ pub mod download;
 mod onnx;
 pub mod tokenizer;
 
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 
 use anyhow::{Context, Result};
 use regex::Regex;
@@ -30,6 +32,15 @@ pub struct Model {
   text_queries: TextQueries,
   textual: OnceLock<(Tokenizer, OnnxModel)>,
   visual: OnceLock<OnnxModel>,
+  /// The features of each query image by its path or URL, with a file's modification time, so that the interactive
+  /// UI reads or downloads an image only once while the query around it is edited.
+  query_images: Mutex<HashMap<String, QueryImage>>,
+}
+
+struct QueryImage {
+  /// When the image's file was modified, if it is a file.
+  modified: Option<SystemTime>,
+  features: Vec<f32>,
 }
 
 pub enum IndexEncoder {
@@ -67,7 +78,7 @@ pub enum QueryError {
 
 impl Model {
   pub fn new(files: ModelFiles, text_queries: TextQueries) -> Self {
-    Model { files, text_queries, textual: OnceLock::new(), visual: OnceLock::new() }
+    Model { files, text_queries, textual: OnceLock::new(), visual: OnceLock::new(), query_images: Mutex::default() }
   }
 
   fn textual(&self) -> Result<&(Tokenizer, OnnxModel)> {
@@ -126,33 +137,57 @@ impl Model {
     Ok(features)
   }
 
+  /// Embeds the image at a path or URL, which a query names without its multiplier.
+  pub fn query_image_features(&self, query: &str) -> Result<Vec<f32>, QueryError> {
+    let modified = if is_http_url(query) {
+      None
+    } else {
+      let path = query.strip_prefix("file://").unwrap_or(query);
+      match std::fs::metadata(path) {
+        Ok(metadata) if metadata.is_dir() => return Err(QueryError::NotFound(path.to_string())),
+        Ok(metadata) => metadata.modified().ok(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+          return Err(QueryError::NotFound(path.to_string()));
+        }
+        Err(error) => return Err(QueryError::Other(anyhow::anyhow!("cannot read {path}: {error}"))),
+      }
+    };
+    let cache = || self.query_images.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(cached) = cache().get(query)
+      && cached.modified == modified
+    {
+      return Ok(cached.features.clone());
+    }
+    let image = if is_http_url(query) { download_image(query)? } else { read_query_image(query)? };
+    let mut batch = Vec::with_capacity(preprocess::TENSOR_LEN);
+    preprocess::preprocess_into(&image, &mut batch);
+    // Only one decoded image is in memory at a time.
+    drop(image);
+    let features = self.image_features(batch)?;
+    cache().insert(query.to_string(), QueryImage { modified, features: features.clone() });
+    Ok(features)
+  }
+
   pub fn query_features(&self, queries: &[String]) -> Result<FeatureVector, QueryError> {
     let mut phrases = Vec::new();
-    let mut files = Vec::new();
-    let mut urls = Vec::new();
+    let mut images = Vec::new();
     for query in queries {
       let (multiplier, query) = split_multiplier(query);
-      if is_http_url(query) {
-        urls.push((multiplier, query));
-      } else if is_file_path(query) {
-        files.push((multiplier, query));
+      if is_http_url(query) || is_file_path(query) {
+        images.push((multiplier, query));
       } else {
         phrases.push((multiplier, query));
       }
     }
 
     let mut image_features = None;
-    if !files.is_empty() || !urls.is_empty() {
-      // Each image is preprocessed as soon as it is decoded, so only one decoded image is in memory at a time.
-      let mut batch = Vec::with_capacity((urls.len() + files.len()) * preprocess::TENSOR_LEN);
-      for (_, url) in &urls {
-        preprocess::preprocess_into(&download_image(url)?, &mut batch);
+    if !images.is_empty() {
+      let mut features = Vec::with_capacity(images.len() * VECTOR_SIZE);
+      for (_, query) in &images {
+        features.extend(self.query_image_features(query)?);
       }
-      for (_, path) in &files {
-        preprocess::preprocess_into(&read_query_image(path)?, &mut batch);
-      }
-      let multipliers: Vec<f64> = urls.iter().chain(&files).map(|(multiplier, _)| *multiplier).collect();
-      image_features = Some(weighted_sum(&self.image_features(batch)?, &multipliers));
+      let multipliers: Vec<f64> = images.iter().map(|(multiplier, _)| *multiplier).collect();
+      image_features = Some(weighted_sum(&features, &multipliers));
     }
 
     let mut text_features = None;
@@ -325,6 +360,25 @@ mod tests {
     for (query, path) in [("./missing.heic", "./missing.heic"), ("file:///missing/cat.jpg", "/missing/cat.jpg")] {
       assert!(matches!(read_query_image(query), Err(QueryError::NotFound(missing)) if missing == path));
     }
+  }
+
+  #[test]
+  fn query_images_are_read_again_once_their_file_changes() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("cat.txt");
+    std::fs::write(&path, "not an image").unwrap();
+    let query = path.to_str().unwrap();
+    let model = Model::new(ModelFiles::new(std::path::Path::new("/nonexistent")), TextQueries::Many);
+    let modified = std::fs::metadata(&path).unwrap().modified().ok();
+    let cached = QueryImage { modified, features: vec![1.0] };
+    model.query_images.lock().unwrap().insert(query.to_string(), cached);
+    assert_eq!(model.query_image_features(query).unwrap(), [1.0]);
+    let file = std::fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    assert!(matches!(model.query_image_features(query), Err(QueryError::NotAnImage(_))));
+    // A folder is no image, whatever its name.
+    let folder = directory.path().to_str().unwrap();
+    assert!(matches!(model.query_image_features(folder), Err(QueryError::NotFound(_))));
   }
 
   #[test]

@@ -55,7 +55,7 @@ pub struct Args {
   #[arg(long, short = 't', value_parser = positive_int)]
   pub top: Option<usize>,
 
-  /// opens the interactive terminal UI; enter text queries in the UI
+  /// opens the interactive terminal UI; enter queries in the UI
   #[arg(long, short = 'i', group = "display_mode")]
   pub interactive: bool,
 
