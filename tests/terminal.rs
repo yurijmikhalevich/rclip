@@ -552,6 +552,20 @@ esac
     tui.quit();
   }
 
+  #[test]
+  fn the_search_field_takes_the_shell_s_editing_keys() {
+    let run = Run::new();
+    let (directory, _) = images(&["cat.jpg"]);
+    let mut tui = Tui::start(tui_command(&run, directory.path(), directory.path()), true);
+    // Option+Backspace on macOS deletes the word before the cursor, and Ctrl+Left moves to the word's start.
+    tui.send("black cat\x1b\x7fdog\x1b[1;5Dbig ");
+    tui.wait_for("black big dog");
+    // Alt+B moves back a word, Ctrl+H deletes the character before the cursor, and Alt+D deletes the next word.
+    tui.send("\x1bb\x08\x1bd");
+    tui.wait_for("black dog");
+    tui.quit();
+  }
+
   fn clipboard_png() -> Vec<u8> {
     if cfg!(target_os = "macos") {
       let output = Command::new("osascript").args(["-e", "the clipboard as «class PNGf»"]).output().unwrap();
