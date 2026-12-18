@@ -63,14 +63,53 @@ impl Input {
     self.cursor = self.len();
   }
 
+  /// Removes the characters from `start` to `end` and puts the cursor where they were.
+  fn remove(&mut self, start: usize, end: usize) {
+    let range = self.byte_index(start)..self.byte_index(end);
+    self.text.replace_range(range, "");
+    self.cursor = start;
+  }
+
+  /// Where the word before the cursor starts. As in readline's word commands, words are runs of letters and digits.
+  fn word_start(&self) -> usize {
+    let before: Vec<char> = self.text.chars().take(self.cursor).collect();
+    let mut chars = before.into_iter().rev().peekable();
+    let mut start = self.cursor;
+    while chars.next_if(|c| !c.is_alphanumeric()).is_some() {
+      start -= 1;
+    }
+    while chars.next_if(|c| c.is_alphanumeric()).is_some() {
+      start -= 1;
+    }
+    start
+  }
+
+  /// Where the word after the cursor ends.
+  fn word_end(&self) -> usize {
+    let mut chars = self.text.chars().skip(self.cursor).peekable();
+    let mut end = self.cursor;
+    while chars.next_if(|c| !c.is_alphanumeric()).is_some() {
+      end += 1;
+    }
+    while chars.next_if(|c| c.is_alphanumeric()).is_some() {
+      end += 1;
+    }
+    end
+  }
+
   /// Applies an editing key; returns whether the query changed, or `None` if the key is not an
   /// editing key.
   fn edit(&mut self, key: &KeyEvent) -> Option<bool> {
     let control = key.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    // Terminals send Ctrl or Alt (Option on macOS) with Backspace, Delete, and the arrows to act on whole words.
+    let word = control || alt;
     let before = self.query().to_string();
-    let typed = matches!(key.code, KeyCode::Char(_)) && !control && !key.modifiers.contains(KeyModifiers::ALT);
+    let typed = matches!(key.code, KeyCode::Char(_)) && !control && !alt;
+    let deletes = matches!(key.code, KeyCode::Backspace | KeyCode::Delete)
+      || (control && matches!(key.code, KeyCode::Char('h' | 'd')));
     // Typing or deleting replaces the selection; any other key just drops it.
-    if std::mem::take(&mut self.selected) && (typed || matches!(key.code, KeyCode::Backspace | KeyCode::Delete)) {
+    if std::mem::take(&mut self.selected) && (typed || deletes) {
       self.text.clear();
       self.cursor = 0;
       if !typed {
@@ -80,43 +119,36 @@ impl Input {
     match key.code {
       KeyCode::Char('a') if control => self.cursor = 0,
       KeyCode::Char('e') if control => self.cursor = self.len(),
-      KeyCode::Char('u') if control => {
-        let end = self.byte_index(self.cursor);
-        self.text.replace_range(..end, "");
-        self.cursor = 0;
-      }
-      KeyCode::Char('k') if control => {
-        let start = self.byte_index(self.cursor);
-        self.text.truncate(start);
-      }
+      KeyCode::Char('b') if control => self.cursor = self.cursor.saturating_sub(1),
+      KeyCode::Char('f') if control => self.cursor = (self.cursor + 1).min(self.len()),
+      KeyCode::Char('b') if alt => self.cursor = self.word_start(),
+      KeyCode::Char('f') if alt => self.cursor = self.word_end(),
+      KeyCode::Char('u') if control => self.remove(0, self.cursor),
+      KeyCode::Char('k') if control => self.remove(self.cursor, self.len()),
       KeyCode::Char('w') if control => {
         let end = self.byte_index(self.cursor);
         let trimmed = self.text[..end].trim_end();
         let start = trimmed.trim_end_matches(|c: char| !c.is_whitespace()).len();
-        self.text.replace_range(start..end, "");
-        self.cursor = self.text[..start].chars().count();
+        self.remove(self.text[..start].chars().count(), self.cursor);
       }
+      KeyCode::Char('d') if alt => self.remove(self.cursor, self.word_end()),
       KeyCode::Char(c) if typed => {
         let index = self.byte_index(self.cursor);
         self.text.insert(index, c);
         self.cursor += 1;
       }
-      KeyCode::Backspace if self.cursor > 0 => {
-        let start = self.byte_index(self.cursor - 1);
-        let end = self.byte_index(self.cursor);
-        self.text.replace_range(start..end, "");
-        self.cursor -= 1;
-      }
-      KeyCode::Delete if self.cursor < self.len() => {
-        let start = self.byte_index(self.cursor);
-        let end = self.byte_index(self.cursor + 1);
-        self.text.replace_range(start..end, "");
-      }
+      KeyCode::Backspace if word => self.remove(self.word_start(), self.cursor),
+      KeyCode::Delete if word => self.remove(self.cursor, self.word_end()),
+      KeyCode::Backspace => self.remove(self.cursor.saturating_sub(1), self.cursor),
+      KeyCode::Char('h') if control => self.remove(self.cursor.saturating_sub(1), self.cursor),
+      KeyCode::Delete => self.remove(self.cursor, (self.cursor + 1).min(self.len())),
+      KeyCode::Char('d') if control => self.remove(self.cursor, (self.cursor + 1).min(self.len())),
+      KeyCode::Left if word => self.cursor = self.word_start(),
+      KeyCode::Right if word => self.cursor = self.word_end(),
       KeyCode::Left => self.cursor = self.cursor.saturating_sub(1),
       KeyCode::Right => self.cursor = (self.cursor + 1).min(self.len()),
       KeyCode::Home => self.cursor = 0,
       KeyCode::End => self.cursor = self.len(),
-      KeyCode::Backspace | KeyCode::Delete => {}
       _ => return None,
     }
     Some(self.query() != before)
@@ -827,6 +859,47 @@ mod tests {
     input.edit(&ctrl('u'));
     assert_eq!(input.text, "");
     assert_eq!(input.edit(&key(KeyCode::F(1))), None);
+  }
+
+  #[test]
+  fn edits_words_and_characters_with_the_shell_s_keys() {
+    let with = |code, modifiers| KeyEvent::new(code, modifiers);
+    let (alt, control) = (KeyModifiers::ALT, KeyModifiers::CONTROL);
+    let mut input = Input::default();
+    for c in "a ./big-cat.jpg".chars() {
+      input.edit(&key(KeyCode::Char(c)));
+    }
+    let mut expect = |event: KeyEvent, text: &str, cursor: usize| {
+      input.edit(&event);
+      assert_eq!((input.text.as_str(), input.cursor), (text, cursor), "{event:?}");
+    };
+    // Option+Backspace on macOS, which terminals send as Esc and Backspace.
+    expect(with(KeyCode::Backspace, alt), "a ./big-cat.", 12);
+    expect(with(KeyCode::Char('b'), alt), "a ./big-cat.", 8);
+    expect(with(KeyCode::Left, control), "a ./big-cat.", 4);
+    expect(with(KeyCode::Left, alt), "a ./big-cat.", 0);
+    expect(with(KeyCode::Char('f'), alt), "a ./big-cat.", 1);
+    expect(with(KeyCode::Right, alt), "a ./big-cat.", 7);
+    expect(with(KeyCode::Char('b'), control), "a ./big-cat.", 6);
+    expect(with(KeyCode::Char('f'), control), "a ./big-cat.", 7);
+    expect(with(KeyCode::Char('d'), alt), "a ./big.", 7);
+    expect(with(KeyCode::Char('h'), control), "a ./bi.", 6);
+    expect(with(KeyCode::Char('d'), control), "a ./bi", 6);
+    expect(with(KeyCode::Home, KeyModifiers::NONE), "a ./bi", 0);
+    // Ctrl+Delete and Ctrl+Backspace on Windows.
+    expect(with(KeyCode::Delete, control), " ./bi", 0);
+    expect(with(KeyCode::End, KeyModifiers::NONE), " ./bi", 5);
+    expect(with(KeyCode::Backspace, control), " ./", 3);
+    expect(with(KeyCode::Backspace, alt), "", 0);
+  }
+
+  #[test]
+  fn deleting_with_control_keys_replaces_the_selection() {
+    for c in ['h', 'd'] {
+      let mut input = Input { text: "cat".into(), cursor: 3, selected: true };
+      assert_eq!(input.edit(&ctrl(c)), Some(true));
+      assert_eq!((input.text.as_str(), input.cursor), ("", 0), "{c}");
+    }
   }
 
   #[test]
