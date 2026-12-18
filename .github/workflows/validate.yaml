@@ -90,7 +90,11 @@ jobs:
             sudo apt-get install -y --no-install-recommends nasm
           fi
           brew install onnxruntime libraw pkgconf
+          # The cached build scripts keep the library paths in the Cellar that pkg-config found, which a new bottle moves.
+          echo "BREW_VERSIONS=$(brew list --versions onnxruntime libraw | tr ' \n' '-_')" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ env.BREW_VERSIONS }}
       - uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/rclip-test-data
