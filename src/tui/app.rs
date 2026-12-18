@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use super::query;
 use super::worker::{Request, Response, TuiResult};
 use crate::db::ImageCursor;
 
@@ -266,26 +267,27 @@ impl App {
     self.next_cursor = None;
     self.remaining.clear();
     self.status = Some("Searching…");
-    let request = if query.is_empty() { Request::Browse(None) } else { Request::Search(query) };
+    let request = if query::parse(&query).is_empty() { Request::Browse(None) } else { Request::Search(query) };
     vec![Effect::Request(self.generation, request)]
   }
 
-  fn is_current(&self, generation: u64, query: &str) -> bool {
-    generation == self.generation && self.input.query() == query
+  /// Whether the query has no terms, so that all images are browsed.
+  fn browsing(&self) -> bool {
+    query::parse(self.input.query()).is_empty()
   }
 
   pub fn on_response(&mut self, response: Response) -> Vec<Effect> {
-    let (query, append) = match &response.request {
-      Request::Search(query) => (query.as_str(), false),
-      Request::Browse(after) => ("", after.is_some()),
+    let (current, append) = match &response.request {
+      Request::Search(query) => (self.input.query() == query, false),
+      Request::Browse(after) => (self.browsing(), after.is_some()),
     };
-    if !self.is_current(response.generation, query) {
+    if response.generation != self.generation || !current {
       return Vec::new();
     }
+    let ranked = matches!(response.request, Request::Search(_));
     match response.outcome {
       Ok((results, next_cursor)) => {
         let has_results = !results.is_empty();
-        let ranked = !query.is_empty();
         self.show_results(results, next_cursor, append, ranked);
         if !append && !has_results {
           self.status = Some("No results");
@@ -349,7 +351,7 @@ impl App {
     {
       return Vec::new();
     }
-    if !self.input.query().is_empty() {
+    if !self.browsing() {
       if self.remaining.is_empty() || !self.ranked {
         return Vec::new();
       }
@@ -959,6 +961,34 @@ mod tests {
       app.on_key(key(KeyCode::Backspace));
     }
     assert_eq!(app.tick(Instant::now() + DEBOUNCE), [Effect::Request(3, Request::Browse(None))]);
+  }
+
+  #[test]
+  fn searches_with_only_terms_to_subtract() {
+    let (mut app, mut library) = browsing(2, 25);
+    type_text(&mut app, "- fence");
+    let effects = app.on_key(key(KeyCode::Enter));
+    assert_eq!(effects, [Effect::Request(2, Request::Search("- fence".into()))]);
+    library.answer(&mut app, effects);
+    assert!(app.ranked);
+  }
+
+  #[test]
+  fn a_query_without_terms_browses_page_by_page() {
+    let (mut app, mut library) = browsing(26, 25);
+    type_text(&mut app, "cat");
+    let effects = app.on_key(key(KeyCode::Enter));
+    library.answer(&mut app, effects);
+    app.on_key(ctrl('w'));
+    type_text(&mut app, "+ ");
+    let effects = app.on_key(key(KeyCode::Enter));
+    assert_eq!(effects, [Effect::Request(3, Request::Browse(None))]);
+    library.answer(&mut app, effects);
+    assert_eq!((app.results.len(), app.ranked), (25, false));
+    let page = app.after_frame(0);
+    assert!(matches!(page[..], [Effect::Request(3, Request::Browse(Some(_)))]));
+    library.answer(&mut app, page);
+    assert_eq!(app.results.len(), 26);
   }
 
   #[test]

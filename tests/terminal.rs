@@ -566,6 +566,31 @@ esac
     tui.quit();
   }
 
+  #[test]
+  fn adds_and_subtracts_terms_as_the_command_line_does() {
+    let run = Run::new();
+    let directory = tempfile::tempdir().unwrap();
+    for name in ["cat.jpg", "black kitty.jpeg", "books.jpg"] {
+      let formats = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("images").join("formats");
+      std::fs::copy(formats.join(name), directory.path().join(name)).unwrap();
+    }
+    let mut tui = Tui::start(tui_command(&run, directory.path(), directory.path()), true);
+    tui.send("kitty + books - \"black cat\"\r");
+    tui.wait_for("Search results");
+    tui.wait_until("the results", TIMEOUT, |tui| !tui.screen().contains("Searching…"));
+    let screen = tui.screen();
+    tui.quit();
+
+    let output = run.rclip(directory.path()).args(["--json", "-n", "kitty", "+", "books", "-", "black cat"]).output();
+    let results: Vec<serde_json::Value> = serde_json::from_slice(&output.unwrap().stdout).unwrap();
+    assert_eq!(results.len(), 3);
+    for result in results {
+      let name = Path::new(result["filepath"].as_str().unwrap()).file_name().unwrap().to_str().unwrap().to_string();
+      let label = format!("{:.3}  {name}", result["score"].as_f64().unwrap());
+      assert!(screen.contains(&label), "{label:?} is not on the screen:\n{screen}");
+    }
+  }
+
   fn clipboard_png() -> Vec<u8> {
     if cfg!(target_os = "macos") {
       let output = Command::new("osascript").args(["-e", "the clipboard as «class PNGf»"]).output().unwrap();
