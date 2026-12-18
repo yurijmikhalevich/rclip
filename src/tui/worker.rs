@@ -1,12 +1,13 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
-use super::query;
+use super::query::{self, Sign};
 use crate::db::{Db, ImageCursor};
-use crate::model::{Model, is_text_query};
-use crate::search::{Query, Search, SearchError};
+use crate::model::{Model, QueryError, is_http_url, is_text_query, split_multiplier};
+use crate::search::{Cancelled, Query, Search, SearchError};
 use crate::walk::PathFilter;
 
 pub const BROWSE_PAGE_SIZE: usize = 25;
@@ -15,7 +16,9 @@ const MAX_SEARCH_RESULTS: usize = 1000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
-  Search(String),
+  /// Search by the query in the search field. Only a submitted query downloads the images its URLs link to, so that
+  /// one being typed doesn't.
+  Search { query: String, submitted: bool },
   /// List images, most recently modified first, after the cursor.
   Browse(Option<ImageCursor>),
 }
@@ -31,7 +34,20 @@ pub struct Response {
   pub generation: u64,
   pub request: Request,
   pub outcome: Result<(Vec<TuiResult>, Option<ImageCursor>), String>,
+  /// The terms of a search that it left out, and why.
+  pub skipped: Vec<(String, Skipped)>,
 }
+
+/// Why a search left out one of its terms, which is a path or a URL.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Skipped {
+  NotFound,
+  /// The URL is downloaded once the query is submitted.
+  NotDownloaded,
+  Failed(String),
+}
+
+type Outcome = (Vec<TuiResult>, Option<ImageCursor>, Vec<(String, Skipped)>);
 
 pub struct Worker {
   requests: Option<Sender<(u64, Request, Arc<AtomicBool>)>>,
@@ -90,6 +106,7 @@ fn run(
     // The text model takes a few hundred milliseconds to load, so it loads while the user types the first query.
     // That search waits for it rather than loading another; it reports the error if loading failed.
     let mut loading = Some(scope.spawn(load));
+    let mut downloaded = HashSet::new();
     while let Ok(mut next) = requests.recv() {
       // Only the newest request matters; older ones have been cancelled.
       while let Ok(newer) = requests.try_recv() {
@@ -99,47 +116,85 @@ fn run(
       if cancel.load(Ordering::Relaxed) {
         continue;
       }
-      if matches!(request, Request::Search(_))
+      if matches!(request, Request::Search { .. })
         && let Some(loading) = loading.take()
       {
         loading.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
       }
-      let outcome = handle(context, &request, &cancel);
+      let outcome = handle(context, &request, &cancel, &mut downloaded);
       if matches!(outcome, Err(SearchError::Cancelled(_))) || cancel.load(Ordering::Relaxed) {
         continue;
       }
-      let outcome = outcome.map_err(|error| error.to_string());
-      if !send(Response { generation, request, outcome }) {
+      let (outcome, skipped) = match outcome {
+        Ok((results, cursor, skipped)) => (Ok((results, cursor)), skipped),
+        Err(error) => (Err(error.to_string()), Vec::new()),
+      };
+      if !send(Response { generation, request, outcome, skipped }) {
         return;
       }
     }
   });
 }
 
+/// `downloaded` holds the URLs whose images were downloaded, which searches use without being submitted.
 fn handle(
   context: &Context,
   request: &Request,
   cancel: &AtomicBool,
-) -> Result<(Vec<TuiResult>, Option<ImageCursor>), SearchError> {
+  downloaded: &mut HashSet<String>,
+) -> Result<Outcome, SearchError> {
   let search =
     Search { db: &context.db, model: &context.model, filter: &context.filter, directory: &context.directory };
   match request {
-    Request::Search(text) => {
-      let terms = query::parse(text);
-      if !std::iter::once(&terms.main).chain(&terms.add).chain(&terms.subtract).all(|term| is_text_query(term)) {
-        return Err(SearchError::Other(anyhow::anyhow!("interactive mode supports text queries only")));
+    Request::Search { query: text, submitted } => {
+      let mut terms = Vec::new();
+      let mut skipped = Vec::new();
+      for term in query::parse(text) {
+        if cancel.load(Ordering::Relaxed) {
+          return Err(Cancelled.into());
+        }
+        match image_skipped(&context.model, &term.text, *submitted, downloaded) {
+          Some(reason) => skipped.push((term.text, reason)),
+          None => terms.push(term),
+        }
       }
-      let query = Query { query: &terms.main, add: &terms.add, subtract: &terms.subtract };
+      if terms.is_empty() {
+        return Ok((Vec::new(), None, skipped));
+      }
+      let with = |sign| terms.iter().filter(|term| term.sign == sign).map(|term| term.text.clone()).collect::<Vec<_>>();
+      let (main, add, subtract) = (with(None).concat(), with(Some(Sign::Add)), with(Some(Sign::Subtract)));
+      let query = Query { query: &main, add: &add, subtract: &subtract };
       let results = search.search(&query, MAX_SEARCH_RESULTS, Some(cancel))?;
-      Ok((
-        results.into_iter().map(|result| TuiResult { filepath: result.filepath, score: Some(result.score) }).collect(),
-        None,
-      ))
+      let results =
+        results.into_iter().map(|result| TuiResult { filepath: result.filepath, score: Some(result.score) });
+      Ok((results.collect(), None, skipped))
     }
     Request::Browse(after) => {
       let (paths, cursor) = search.list_images(BROWSE_PAGE_SIZE, after.as_ref(), Some(cancel))?;
-      Ok((paths.into_iter().map(|filepath| TuiResult { filepath, score: None }).collect(), cursor))
+      Ok((paths.into_iter().map(|filepath| TuiResult { filepath, score: None }).collect(), cursor, Vec::new()))
     }
+  }
+}
+
+/// Why the search has to leave out `term`, if it is an image that cannot be used. The model keeps the features of
+/// each image it reads, so the search reads it only once.
+fn image_skipped(model: &Model, term: &str, submitted: bool, downloaded: &mut HashSet<String>) -> Option<Skipped> {
+  if is_text_query(term) {
+    return None;
+  }
+  let (_, image) = split_multiplier(term);
+  if is_http_url(image) && !submitted && !downloaded.contains(image) {
+    return Some(Skipped::NotDownloaded);
+  }
+  match model.query_image_features(image) {
+    Ok(_) => {
+      if is_http_url(image) {
+        downloaded.insert(image.to_string());
+      }
+      None
+    }
+    Err(QueryError::NotFound(_)) => Some(Skipped::NotFound),
+    Err(error) => Some(Skipped::Failed(error.to_string())),
   }
 }
 
@@ -193,31 +248,54 @@ mod tests {
   fn browses_a_page_at_a_time() {
     let context = context(BROWSE_PAGE_SIZE + 1);
     let cancel = AtomicBool::new(false);
-    let (page, cursor) = handle(&context, &Request::Browse(None), &cancel).unwrap();
+    let (page, cursor, _) = handle(&context, &Request::Browse(None), &cancel, &mut HashSet::new()).unwrap();
     assert_eq!(page.len(), BROWSE_PAGE_SIZE);
     assert_eq!(page[0], TuiResult { filepath: native("/p/00.jpg"), score: None });
     assert!(cursor.is_some());
-    let (page, cursor) = handle(&context, &Request::Browse(cursor), &cancel).unwrap();
+    let (page, cursor, _) = handle(&context, &Request::Browse(cursor), &cancel, &mut HashSet::new()).unwrap();
     assert_eq!(page, [TuiResult { filepath: native("/p/25.jpg"), score: None }]);
     assert_eq!(cursor, None);
   }
 
+  fn search(query: &str, submitted: bool) -> Request {
+    Request::Search { query: query.into(), submitted }
+  }
+
   #[test]
-  fn rejects_image_queries() {
-    for query in ["./cat.jpg", "2:./cat.jpg", "https://example.com/cat.jpg", "cat + ./dog.jpg", "- ./dog.jpg"] {
-      let responses = answers(&context(1), vec![(1, Request::Search(query.into()), false)]);
-      assert_eq!(responses[0].outcome, Err("interactive mode supports text queries only".into()), "{query}");
-      assert_eq!((responses[0].generation, &responses[0].request), (1, &Request::Search(query.into())));
-    }
+  fn leaves_out_missing_images_and_urls_until_the_query_is_submitted() {
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().to_str().unwrap();
+    let query = format!("./missing.jpg + 2:{folder} - https://example.com/cat.jpg");
+    let responses = answers(&context(1), vec![(1, search(&query, false), false)]);
+    assert_eq!((responses[0].generation, &responses[0].request), (1, &search(&query, false)));
+    // Nothing is left to search by, so nothing is searched.
+    assert_eq!(responses[0].outcome, Ok((Vec::new(), None)));
+    assert_eq!(
+      responses[0].skipped,
+      [
+        ("./missing.jpg".into(), Skipped::NotFound),
+        (format!("2:{folder}"), Skipped::NotFound),
+        ("https://example.com/cat.jpg".into(), Skipped::NotDownloaded)
+      ]
+    );
+  }
+
+  #[test]
+  fn reports_images_that_cannot_be_read() {
+    let directory = tempfile::tempdir().unwrap();
+    let text = directory.path().join("notes.txt");
+    std::fs::write(&text, "not an image").unwrap();
+    let query = format!("file://{}", text.to_str().unwrap());
+    let responses = answers(&context(1), vec![(1, search(&query, true), false)]);
+    let [(term, Skipped::Failed(message))] = &responses[0].skipped[..] else { panic!("{:?}", responses[0].skipped) };
+    assert_eq!(term, &query);
+    assert!(message.contains("is not an image"), "{message}");
   }
 
   #[test]
   fn answers_only_the_newest_request() {
-    let requests = vec![
-      (1, Request::Browse(None), false),
-      (2, Request::Search("./cat.jpg".into()), false),
-      (3, Request::Browse(None), false),
-    ];
+    let requests =
+      vec![(1, Request::Browse(None), false), (2, search("cat", false), false), (3, Request::Browse(None), false)];
     let responses = answers(&context(2), requests);
     assert_eq!(responses.len(), 1);
     assert_eq!(responses[0].generation, 3);
@@ -229,7 +307,7 @@ mod tests {
     let context = context(2);
     assert!(answers(&context, vec![(1, Request::Browse(None), true)]).is_empty());
     // A request cancelled while it runs stops with an error instead of finishing.
-    let interrupted = handle(&context, &Request::Browse(None), &AtomicBool::new(true));
+    let interrupted = handle(&context, &Request::Browse(None), &AtomicBool::new(true), &mut HashSet::new());
     assert!(matches!(interrupted, Err(SearchError::Cancelled(_))));
   }
 
@@ -252,7 +330,7 @@ mod tests {
       });
       request(1, Request::Browse(None));
       assert_eq!(responses_rx.recv_timeout(timeout).unwrap().generation, 1);
-      request(2, Request::Search("cat".into()));
+      request(2, search("cat", false));
       assert!(responses_rx.recv_timeout(std::time::Duration::from_millis(200)).is_err());
       finish_loading.send(()).unwrap();
       assert_eq!(responses_rx.recv_timeout(timeout).unwrap().generation, 2);
