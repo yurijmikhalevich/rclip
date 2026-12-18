@@ -58,12 +58,13 @@ pub fn draw(frame: &mut Frame<'_>, app: &mut App, context: &mut Context<'_>) -> 
   let hotkeys = Rect::new(area.x + 1, main.bottom() + 1, area.width - 2, 1);
 
   hits.input = input;
-  draw_input(frame, app, input);
+  let term_x = draw_input(frame, app, input);
   match app.view {
     View::Grid => draw_grid(frame.buffer_mut(), app, context, main, &mut hits),
     View::Detail => draw_detail(frame.buffer_mut(), app, context, main, &mut hits),
   }
   draw_footer(frame.buffer_mut(), app, path_line, hotkeys);
+  draw_completions(frame.buffer_mut(), app, Rect::new(term_x, input.bottom(), area.right() - term_x, main.height));
   draw_notifications(frame.buffer_mut(), app, Rect::new(area.x, area.y, area.width, main.bottom()));
   hits
 }
@@ -76,7 +77,8 @@ fn border(focused: bool) -> (BorderType, Style) {
   }
 }
 
-fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) {
+/// Returns where the term at the cursor starts on the screen, or the field's text if it starts before what is shown.
+fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) -> u16 {
   let focused = app.focus == Focus::Search;
   let (border_type, border_style) = border(focused);
   let order = if app.ranked { "Search results · Most similar first" } else { "All images · Recently modified first" };
@@ -134,6 +136,40 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) {
   if focused {
     frame.set_cursor_position((inner.x + column as u16, inner.y));
   }
+  let term_start = query::parse(&app.input.text)
+    .into_iter()
+    .find(|term| term.span.start <= app.input.cursor && app.input.cursor <= term.span.end)
+    .map_or(start, |term| term.span.start.max(start));
+  let shown_before: String = chars[start..term_start.max(start)].iter().collect();
+  inner.x + u16::try_from(shown_before.width()).unwrap_or(u16::MAX).min(inner.width)
+}
+
+/// Shows the paths that the search field's path completes to under it, by their names, keeping the selected one in view.
+fn draw_completions(buffer: &mut Buffer, app: &App, area: Rect) {
+  let Some(completions) = app.completions.as_ref().filter(|_| app.focus == Focus::Search) else { return };
+  const ROWS: usize = 8;
+  let names: Vec<&str> = completions
+    .paths
+    .iter()
+    .map(|path| {
+      let folder_end = path.trim_end_matches(['/', '\\']).rfind(['/', '\\']).map_or(0, |index| index + 1);
+      &path[folder_end..]
+    })
+    .collect();
+  let first = completions.selected.map_or(0, |selected| (selected + 1).saturating_sub(ROWS));
+  let shown = &names[first..names.len().min(first + ROWS)];
+  let width = shown.iter().map(|name| name.width()).max().unwrap_or(0) + 4;
+  let height = shown.len() + 2;
+  let dropdown = Rect::new(area.x, area.y, area.width.min(width as u16), area.height.min(height as u16));
+  Clear.render(dropdown, buffer);
+  let (border_type, border_style) = border(true);
+  let lines = shown.iter().enumerate().map(|(index, name)| {
+    let selected = completions.selected == Some(first + index);
+    Line::styled(format!(" {name} "), if selected { Style::default().reversed() } else { Style::default() })
+  });
+  Paragraph::new(lines.collect::<Vec<_>>())
+    .block(Block::default().borders(Borders::ALL).border_type(border_type).border_style(border_style))
+    .render(dropdown, buffer);
 }
 
 /// Underlines the paths and URLs in the query, in red those that the search left out, and dimmed a URL that it
@@ -658,6 +694,34 @@ mod tests {
   }
 
   #[test]
+  fn shows_completions_by_name_under_the_term_they_complete() {
+    let mut screen = Screen::showing("", &paths(3), (100, 40));
+    for c in "cat + ./photos/c".chars() {
+      screen.press(KeyCode::Char(c));
+    }
+    let completions = ["./photos/cat.jpg", "./photos/cats/", "./photos/cow.png"].map(String::from);
+    screen.app.complete(completions.to_vec());
+    screen.press(KeyCode::Tab);
+    screen.press(KeyCode::Tab);
+    let lines = screen.draw();
+    // The dropdown starts below the search field, at the term being completed.
+    let column = 2 + "cat + ".len();
+    let row = |index: usize| lines[4 + index].chars().skip(column).take(11).collect::<String>();
+    assert_eq!(
+      [row(0), row(1), row(2), row(3), row(4)],
+      ["┏━━━━━━━━━┓", "┃ cat.jpg ┃", "┃ cats/   ┃", "┃ cow.png ┃", "┗━━━━━━━━━┛"]
+    );
+    let buffer = screen.terminal.backend().buffer();
+    let reversed = |row: usize| buffer[(column as u16 + 2, 4 + row as u16)].modifier.contains(Modifier::REVERSED);
+    assert_eq!((reversed(1), reversed(2), reversed(3)), (false, true, false));
+    // Leaving the search field closes them.
+    screen.press(KeyCode::Esc);
+    screen.press(KeyCode::Esc);
+    assert!(!screen.draw().join("\n").contains("cow.png"));
+    assert_eq!(screen.app.focus, Focus::Results);
+  }
+
+  #[test]
   fn shows_notifications_with_their_titles() {
     let mut screen = Screen::showing("", &paths(1), (100, 40));
     screen.app.notify("cat.jpg", "Path copied", false);
@@ -866,7 +930,11 @@ mod tests {
     let mut cursor_after = |text: &str| {
       app.input.text = text.into();
       app.input.cursor = text.chars().count();
-      terminal.draw(|frame| draw_input(frame, &app, frame.area())).unwrap();
+      terminal
+        .draw(|frame| {
+          draw_input(frame, &app, frame.area());
+        })
+        .unwrap();
       (terminal.get_cursor_position().unwrap().x, terminal.backend().buffer()[(1, 1)].symbol().to_string())
     };
     assert_eq!(cursor_after("猫"), (3, "猫".into()));

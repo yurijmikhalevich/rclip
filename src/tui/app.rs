@@ -5,9 +5,10 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use super::query;
+use super::query::{self, Term};
 use super::worker::{Request, Response, Skipped, TuiResult};
 use crate::db::ImageCursor;
+use crate::model::{is_file_path, split_multiplier};
 
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
 const NOTIFICATION_TIMEOUT: Duration = Duration::from_secs(5);
@@ -27,6 +28,8 @@ pub enum View {
 #[derive(Debug, PartialEq)]
 pub enum Effect {
   Request(u64, Request),
+  /// List what the path completes to, for [`App::complete`].
+  Complete(String),
   CopyPath(String),
   CopyImage(String),
   Download(String),
@@ -160,6 +163,13 @@ impl Input {
   }
 }
 
+/// The paths that the path at the cursor completes to, shown under the search field to choose from.
+#[derive(Debug, PartialEq)]
+pub struct Completions {
+  pub paths: Vec<String>,
+  pub selected: Option<usize>,
+}
+
 /// Grid geometry from the last frame.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GridGeometry {
@@ -183,6 +193,7 @@ pub struct App {
   pub ranked: bool,
   /// The terms that the last search left out, and why.
   pub skipped: Vec<(String, Skipped)>,
+  pub completions: Option<Completions>,
   pub notifications: Vec<Notification>,
   /// The first visible line of the grid.
   pub scroll: usize,
@@ -216,6 +227,7 @@ impl App {
       status: None,
       ranked: false,
       skipped: Vec::new(),
+      completions: None,
       notifications: Vec::new(),
       scroll: 0,
       reveal_selection: false,
@@ -422,8 +434,16 @@ impl App {
 
   pub fn hotkeys(&self) -> Vec<(String, &'static str)> {
     let search_focused = self.focus == Focus::Search;
+    if search_focused && self.completions.is_some() {
+      return [("Tab/Arrows", "Select"), ("Enter", "Choose"), ("Esc", "Close"), ("^C", "Quit")]
+        .map(|(key, label)| (key.into(), label))
+        .into();
+    }
     let mut keys: Vec<(String, &'static str)> =
       vec![if search_focused { ("Down".into(), "Browse") } else { ("/".into(), "Search") }];
+    if search_focused && self.completion_target().is_some() {
+      keys.push(("Tab".into(), "Complete path"));
+    }
     if search_focused {
       keys.push(("^O".into(), if self.view == View::Detail { "Grid view" } else { "Detail view" }));
     } else if self.view == View::Detail {
@@ -508,12 +528,38 @@ impl App {
 
   /// Selects the query so that typing starts a new one, as text fields do when focused from the keyboard.
   fn focus_search(&mut self) {
+    self.completions = None;
     self.focus = Focus::Search;
     self.input.select_all();
   }
 
   fn on_search_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+    if let Some(completions) = &mut self.completions {
+      let count = completions.paths.len();
+      match key.code {
+        KeyCode::Tab | KeyCode::Down => {
+          completions.selected = Some(completions.selected.map_or(0, |index| (index + 1) % count));
+          return Vec::new();
+        }
+        KeyCode::BackTab | KeyCode::Up => {
+          completions.selected = Some(completions.selected.map_or(count - 1, |index| (index + count - 1) % count));
+          return Vec::new();
+        }
+        KeyCode::Enter if let Some(index) = completions.selected => {
+          let path = completions.paths.swap_remove(index);
+          self.completions = None;
+          self.complete_to(&path);
+          return Vec::new();
+        }
+        KeyCode::Esc => {
+          self.completions = None;
+          return Vec::new();
+        }
+        _ => self.completions = None,
+      }
+    }
     match key.code {
+      KeyCode::Tab => self.completion_target().map(|target| vec![Effect::Complete(target)]).unwrap_or_default(),
       KeyCode::Enter => {
         self.debounce = None;
         self.begin_search(self.input.query().to_string(), true)
@@ -534,6 +580,53 @@ impl App {
         Vec::new()
       }
     }
+  }
+
+  /// The term the cursor is in or at the end of.
+  fn term_at_cursor(&self) -> Option<Term> {
+    let cursor = self.input.cursor;
+    query::parse(&self.input.text).into_iter().find(|term| term.span.start <= cursor && cursor <= term.span.end)
+  }
+
+  /// The path the cursor is in, without its multiplier, to complete.
+  pub fn completion_target(&self) -> Option<String> {
+    let term = self.term_at_cursor()?;
+    let (_, path) = split_multiplier(&term.text);
+    (is_file_path(path) && !path.starts_with("file://")).then(|| path.to_string())
+  }
+
+  /// Completes the path at the cursor to `paths`, which [`Effect::Complete`] listed: to the only one, or as far as
+  /// they all go, showing them to choose from.
+  pub fn complete(&mut self, paths: Vec<String>) {
+    let Some(target) = self.completion_target() else { return };
+    match &paths[..] {
+      [] => {}
+      [path] => self.complete_to(path),
+      [first, rest @ ..] => {
+        let common = rest.iter().fold(first.as_str(), |common, path| {
+          let length = common.chars().zip(path.chars()).take_while(|(a, b)| a == b).map(|(c, _)| c.len_utf8()).sum();
+          &common[..length]
+        });
+        if common.chars().count() > target.chars().count() {
+          self.complete_to(common);
+        }
+        self.completions = Some(Completions { paths, selected: None });
+      }
+    }
+  }
+
+  /// Replaces the path at the cursor with `path`, quoted if it has to be, and puts the cursor after it.
+  fn complete_to(&mut self, path: &str) {
+    let Some(term) = self.term_at_cursor() else { return };
+    let (_, target) = split_multiplier(&term.text);
+    let text = format!("{}{path}", &term.text[..term.text.len() - target.len()]);
+    let text = quote(&text);
+    let start = self.input.byte_index(term.span.start);
+    let end = self.input.byte_index(term.span.end);
+    self.input.text.replace_range(start..end, &text);
+    self.input.cursor = term.span.start + text.chars().count();
+    self.input.selected = false;
+    self.debounce = Some(Instant::now() + DEBOUNCE);
   }
 
   fn load_more_if_detail(&mut self) -> Vec<Effect> {
@@ -586,6 +679,7 @@ impl App {
       self.selected = index;
       self.focus = Focus::Results;
       self.show_selected_path = true;
+      self.completions = None;
     }
   }
 
@@ -598,6 +692,16 @@ impl App {
   pub fn copied_path(&mut self, filepath: &str) {
     self.notify(file_name(filepath), "Path copied", false);
   }
+}
+
+/// Quotes `term` as the search field reads it, if it has whitespace or characters the field would read differently.
+fn quote(term: &str) -> String {
+  let escapes = !cfg!(windows);
+  if !term.chars().any(|c| c.is_whitespace() || c == '"' || (escapes && c == '\\')) {
+    return term.to_string();
+  }
+  let escaped = if escapes { term.replace('\\', "\\\\").replace('"', "\\\"") } else { term.to_string() };
+  format!("\"{escaped}\"")
 }
 
 pub fn file_name(filepath: &str) -> &str {
@@ -1097,6 +1201,77 @@ mod tests {
     assert_eq!(app.hint().as_deref(), Some("Image not found"));
     app.on_key(key(KeyCode::Backspace));
     assert_eq!(app.hint(), None);
+  }
+
+  fn paths(paths: &[&str]) -> Vec<String> {
+    paths.iter().map(|path| path.to_string()).collect()
+  }
+
+  #[test]
+  fn tab_completes_the_path_at_the_cursor() {
+    let (mut app, _) = browsing(2, 25);
+    type_text(&mut app, "kitty");
+    assert!(app.on_key(key(KeyCode::Tab)).is_empty());
+    assert!(!app.hotkeys().iter().any(|(key, _)| key == "Tab"));
+    type_text(&mut app, " + 2:./ca - dog");
+    for _ in 0.." - dog".len() {
+      app.on_key(key(KeyCode::Left));
+    }
+    assert!(app.hotkeys().contains(&("Tab".into(), "Complete path")));
+    assert_eq!(app.on_key(key(KeyCode::Tab)), [Effect::Complete("./ca".into())]);
+    app.debounce = None;
+    app.complete(paths(&["./cat.jpg"]));
+    assert_eq!((app.input.text.as_str(), app.input.cursor), ("kitty + 2:./cat.jpg - dog", 19));
+    assert!(app.debounce.is_some());
+    // Nothing to complete to changes nothing.
+    app.complete(Vec::new());
+    assert_eq!((app.input.text.as_str(), app.completions.as_ref()), ("kitty + 2:./cat.jpg - dog", None));
+  }
+
+  #[test]
+  fn several_completions_complete_as_far_as_they_all_go_and_are_offered_to_choose_from() {
+    let (mut app, _) = browsing(2, 25);
+    type_text(&mut app, "./c");
+    let completions = paths(&["./cat.jpg", "./cats/", "./cattle.png"]);
+    app.complete(completions.clone());
+    assert_eq!(app.input.text, "./cat");
+    assert_eq!(app.completions, Some(Completions { paths: completions.clone(), selected: None }));
+    assert_eq!(app.hotkeys()[0], ("Tab/Arrows".into(), "Select"));
+    let mut selected = |code: KeyCode| {
+      assert!(app.on_key(key(code)).is_empty(), "{code:?}");
+      app.completions.as_ref().and_then(|completions| completions.selected)
+    };
+    assert_eq!(selected(KeyCode::Tab), Some(0));
+    assert_eq!(selected(KeyCode::Down), Some(1));
+    assert_eq!(selected(KeyCode::Tab), Some(2));
+    assert_eq!(selected(KeyCode::Tab), Some(0));
+    assert_eq!(selected(KeyCode::BackTab), Some(2));
+    assert_eq!(selected(KeyCode::Up), Some(1));
+    assert!(app.on_key(key(KeyCode::Enter)).is_empty());
+    assert_eq!((app.input.text.as_str(), app.completions.as_ref(), app.focus), ("./cats/", None, Focus::Search));
+
+    // Esc only closes the completions, and other keys close them and do what they do.
+    app.complete(completions.clone());
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!((app.completions.as_ref(), app.focus), (None, Focus::Search));
+    app.complete(completions);
+    type_text(&mut app, "x");
+    assert_eq!((app.input.text.as_str(), app.completions.as_ref()), ("./cats/x", None));
+  }
+
+  #[test]
+  fn completed_paths_are_quoted_when_they_need_to_be() {
+    let (mut app, _) = browsing(2, 25);
+    type_text(&mut app, "cat - ./My");
+    app.complete(paths(&["./My Photos/"]));
+    assert_eq!(app.input.text, "cat - \"./My Photos/\"");
+    assert_eq!(app.completion_target().as_deref(), Some("./My Photos/"));
+    // Windows doesn't allow quotes in names.
+    if !cfg!(windows) {
+      app.complete(paths(&["./My Photos/a \"b\".jpg"]));
+      assert_eq!(app.input.text, "cat - \"./My Photos/a \\\"b\\\".jpg\"");
+      assert_eq!(query::parse(&app.input.text)[1].text, "./My Photos/a \"b\".jpg");
+    }
   }
 
   #[test]

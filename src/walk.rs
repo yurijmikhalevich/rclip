@@ -381,6 +381,11 @@ enum ImageKind {
   Raw,
 }
 
+/// Whether the name has the extension of an image rclip indexes.
+pub fn is_image(name: &str) -> bool {
+  image_kind(name).is_some()
+}
+
 /// The name's stem and kind, if it names an image rclip indexes.
 fn image_kind(name: &str) -> Option<(&str, ImageKind)> {
   let (stem, extension) = name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty())?;
