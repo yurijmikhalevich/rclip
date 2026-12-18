@@ -1,5 +1,6 @@
 mod app;
 mod images;
+mod query;
 mod transfer;
 mod ui;
 mod worker;
