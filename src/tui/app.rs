@@ -179,6 +179,8 @@ pub struct GridGeometry {
 }
 
 pub struct App {
+  /// The searched directory, which relative query paths start from.
+  root: String,
   /// The searched directory, with the home directory abbreviated to `~`.
   pub directory: String,
   pub input: Input,
@@ -220,8 +222,9 @@ pub struct App {
 
 impl App {
   /// The returned effects start browsing all images.
-  pub fn new(directory: String, batch_size: usize) -> (Self, Vec<Effect>) {
+  pub fn new(root: String, directory: String, batch_size: usize) -> (Self, Vec<Effect>) {
     let mut app = App {
+      root,
       directory,
       input: Input::default(),
       focus: Focus::Search,
@@ -457,6 +460,9 @@ impl App {
       for (key, label) in [("y", "Copy"), ("p", "Copy path"), ("s", "Download")] {
         keys.push((if search_focused { format!("^{}", key.to_uppercase()) } else { key.into() }, label));
       }
+      if !search_focused {
+        keys.push(("+/-".into(), "More/less like this"));
+      }
     }
     keys.push(("^C".into(), "Quit"));
     keys
@@ -496,6 +502,9 @@ impl App {
 
     if search_focused {
       return self.on_search_key(key);
+    }
+    if (plain('+') || plain('-')) && self.can_act_on_selection() {
+      return self.search_like_selected(key.code == KeyCode::Char('+'));
     }
     match (self.view, key.code) {
       (_, KeyCode::Esc) if self.view == View::Detail => {
@@ -681,6 +690,23 @@ impl App {
     self.refresh_completions()
   }
 
+  /// Adds the selected image to the query, or subtracts it, and searches.
+  fn search_like_selected(&mut self, add: bool) -> Vec<Effect> {
+    let filepath = &self.selected_result().expect("an image is selected").filepath;
+    let relative = filepath.strip_prefix(&self.root).and_then(|path| path.strip_prefix(std::path::MAIN_SEPARATOR));
+    let path = quote(&relative.map_or(filepath.clone(), |path| format!(".{}{path}", std::path::MAIN_SEPARATOR)));
+    let query = self.input.query();
+    self.input.text = match (query.is_empty(), add) {
+      (true, true) => path,
+      (true, false) => format!("- {path}"),
+      (false, _) => format!("{query} {} {path}", if add { '+' } else { '-' }),
+    };
+    self.input.cursor = self.input.len();
+    self.input.selected = false;
+    self.debounce = None;
+    self.begin_search(self.input.query().to_string(), true)
+  }
+
   fn load_more_if_detail(&mut self) -> Vec<Effect> {
     if self.view == View::Detail { self.load_more() } else { Vec::new() }
   }
@@ -833,7 +859,7 @@ mod tests {
 
   /// An app browsing a library of `total` images whose first page is shown.
   fn browsing(total: usize, batch_size: usize) -> (App, Library) {
-    let (mut app, effects) = App::new("~/p".into(), batch_size);
+    let (mut app, effects) = App::new("/p".into(), "~/p".into(), batch_size);
     let mut library = Library { total, requests: Vec::new() };
     library.answer(&mut app, effects);
     (app, library)
@@ -853,7 +879,7 @@ mod tests {
 
   #[test]
   fn starts_by_browsing_with_the_search_focused() {
-    let (app, effects) = App::new("~/p".into(), 100);
+    let (app, effects) = App::new("/p".into(), "~/p".into(), 100);
     assert_eq!(effects, [Effect::Request(1, Request::Browse(None))]);
     assert_eq!(app.focus, Focus::Search);
     assert_eq!(app.status, Some("Searching…"));
@@ -861,7 +887,7 @@ mod tests {
 
   #[test]
   fn typing_debounces_the_search() {
-    let (mut app, effects) = App::new("~/p".into(), 100);
+    let (mut app, effects) = App::new("/p".into(), "~/p".into(), 100);
     respond(&mut app, effects, 3, None);
     type_text(&mut app, "cat");
     assert_eq!(app.input.text, "cat");
@@ -875,7 +901,7 @@ mod tests {
 
   #[test]
   fn letters_are_typed_in_the_search_field_but_bound_elsewhere() {
-    let (mut app, effects) = App::new("~/p".into(), 100);
+    let (mut app, effects) = App::new("/p".into(), "~/p".into(), 100);
     respond(&mut app, effects, 3, None);
     type_text(&mut app, "jo");
     assert_eq!((app.view, app.input.text.as_str()), (View::Grid, "jo"));
@@ -893,7 +919,7 @@ mod tests {
 
   #[test]
   fn moves_by_rows_and_returns_to_the_search_from_the_top_row() {
-    let (mut app, effects) = App::new("~/p".into(), 100);
+    let (mut app, effects) = App::new("/p".into(), "~/p".into(), 100);
     respond(&mut app, effects, 10, None);
     app.grid.columns = 4;
     app.on_key(key(KeyCode::Down));
@@ -907,7 +933,7 @@ mod tests {
 
   #[test]
   fn ignores_stale_responses() {
-    let (mut app, first) = App::new("~/p".into(), 100);
+    let (mut app, first) = App::new("/p".into(), "~/p".into(), 100);
     type_text(&mut app, "dog");
     let second = app.on_key(key(KeyCode::Enter));
     respond(&mut app, first, 5, None);
@@ -919,7 +945,7 @@ mod tests {
 
   #[test]
   fn reveals_search_results_in_batches() {
-    let (mut app, _) = App::new("~/p".into(), 2);
+    let (mut app, _) = App::new("/p".into(), "~/p".into(), 2);
     type_text(&mut app, "dog");
     let effects = app.on_key(key(KeyCode::Enter));
     respond(&mut app, effects, 5, None);
@@ -934,7 +960,7 @@ mod tests {
 
   #[test]
   fn browsing_pages_with_the_cursor_and_advances_the_detail_view() {
-    let (mut app, effects) = App::new("~/p".into(), 100);
+    let (mut app, effects) = App::new("/p".into(), "~/p".into(), 100);
     respond(&mut app, effects, 25, cursor());
     app.on_key(key(KeyCode::Down));
     app.on_key(key(KeyCode::Char('o')));
@@ -948,7 +974,7 @@ mod tests {
 
   #[test]
   fn loads_the_next_page_after_advancing_into_a_new_one() {
-    let (mut app, effects) = App::new("~/p".into(), 100);
+    let (mut app, effects) = App::new("/p".into(), "~/p".into(), 100);
     respond(&mut app, effects, 25, cursor());
     app.on_key(key(KeyCode::Down));
     app.on_key(key(KeyCode::Char('o')));
@@ -962,7 +988,7 @@ mod tests {
 
   #[test]
   fn reports_failed_searches() {
-    let (mut app, _) = App::new("~/p".into(), 100);
+    let (mut app, _) = App::new("/p".into(), "~/p".into(), 100);
     type_text(&mut app, "./cat.jpg");
     let effects = app.on_key(key(KeyCode::Enter));
     let Some(Effect::Request(generation, request)) = effects.into_iter().next() else { panic!() };
@@ -979,7 +1005,7 @@ mod tests {
 
   #[test]
   fn requests_a_failed_page_again_only_after_user_input() {
-    let (mut app, effects) = App::new("~/p".into(), 100);
+    let (mut app, effects) = App::new("/p".into(), "~/p".into(), 100);
     respond(&mut app, effects, 25, cursor());
     let page = app.after_frame(0);
     assert_eq!(page, [Effect::Request(1, Request::Browse(cursor()))]);
@@ -996,7 +1022,7 @@ mod tests {
 
   #[test]
   fn pages_a_new_search_after_a_failed_page() {
-    let (mut app, effects) = App::new("~/p".into(), 100);
+    let (mut app, effects) = App::new("/p".into(), "~/p".into(), 100);
     respond(&mut app, effects, 25, cursor());
     app.after_frame(0);
     // The page fails after typing has scheduled the next search, but before that search starts.
@@ -1015,14 +1041,42 @@ mod tests {
 
   #[test]
   fn shows_no_results() {
-    let (mut app, effects) = App::new("~/p".into(), 100);
+    let (mut app, effects) = App::new("/p".into(), "~/p".into(), 100);
     respond(&mut app, effects, 0, None);
     assert_eq!(app.status, Some("No results"));
   }
 
   #[test]
+  fn plus_and_minus_search_like_and_unlike_the_selected_image() {
+    let sep = std::path::MAIN_SEPARATOR;
+    let (mut app, effects) = App::new(format!("{sep}p"), "~/p".into(), 100);
+    respond(&mut app, effects, 3, None);
+    app.results[0].filepath = format!("{sep}p{sep}0.jpg");
+    app.results[1].filepath = format!("{sep}p{sep}my cat.jpg");
+    app.results[2].filepath = format!("{sep}elsewhere{sep}2.jpg");
+    // In the search field, they are typed.
+    assert_eq!(app.on_key(key(KeyCode::Char('+'))), []);
+    app.on_key(key(KeyCode::Backspace));
+    app.on_key(key(KeyCode::Down));
+    assert!(app.hotkeys().contains(&("+/-".into(), "More/less like this")));
+    let mut press = |selected: usize, c: char| {
+      app.selected = selected;
+      let effects = app.on_key(key(KeyCode::Char(c)));
+      let [Effect::Request(_, Request::Search { query, submitted: true })] = effects.as_slice() else {
+        panic!("{effects:?}")
+      };
+      assert_eq!((query, app.focus, app.input.cursor), (&app.input.text, Focus::Results, app.input.len()));
+      query.clone()
+    };
+    // Paths are relative to the searched folder, quoted if they need to be, and absolute outside it.
+    assert_eq!(press(0, '-'), format!("- .{sep}0.jpg"));
+    assert_eq!(press(1, '+'), format!("- .{sep}0.jpg + \".{sep}my cat.jpg\""));
+    assert_eq!(press(2, '+'), format!("- .{sep}0.jpg + \".{sep}my cat.jpg\" + {sep}elsewhere{sep}2.jpg"));
+  }
+
+  #[test]
   fn copy_actions_need_a_selected_result_outside_the_search_field() {
-    let (mut app, effects) = App::new("~/p".into(), 100);
+    let (mut app, effects) = App::new("/p".into(), "~/p".into(), 100);
     respond(&mut app, effects, 2, None);
     assert!(app.on_key(ctrl('y')).is_empty());
     assert!(!app.hotkeys().iter().any(|(_, label)| *label == "Copy"));
@@ -1039,7 +1093,7 @@ mod tests {
 
   #[test]
   fn quits_on_ctrl_c_anywhere() {
-    let (mut app, _) = App::new("~/p".into(), 100);
+    let (mut app, _) = App::new("/p".into(), "~/p".into(), 100);
     assert_eq!(app.on_key(ctrl('c')), [Effect::Quit]);
   }
 

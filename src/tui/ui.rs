@@ -570,7 +570,7 @@ mod tests {
   impl Screen {
     /// The app as it starts, with the request for its first results.
     fn new((width, height): (u16, u16)) -> (Self, Vec<Effect>) {
-      let (app, effects) = App::new("~/p".into(), 100);
+      let (app, effects) = App::new("/p".into(), "~/p".into(), 100);
       let (events, loaded) = unbounded();
       let screen = Screen {
         app,
@@ -970,7 +970,7 @@ mod tests {
 
   #[test]
   fn notifications_fit_their_wrapped_text() {
-    let (mut app, _) = App::new("~/p".into(), 100);
+    let (mut app, _) = App::new("/p".into(), "~/p".into(), 100);
     // Wrapping at the spaces needs more rows than the characters alone would fill.
     let path = "/home/user/Pictures/Summer2024 Holiday_in_the_Alps_July_2024 IMG_20240712_183015_edited.jpg";
     app.notify("Image is already local", path, false);
@@ -983,7 +983,7 @@ mod tests {
 
   #[test]
   fn cuts_short_notifications_taller_than_the_screen() {
-    let (mut app, _) = App::new("~/p".into(), 100);
+    let (mut app, _) = App::new("/p".into(), "~/p".into(), 100);
     app.notify("Cannot open the image", "word ".repeat(100), true);
     let area = Rect::new(0, 0, 60, 5);
     let mut buffer = Buffer::empty(area);
@@ -994,7 +994,7 @@ mod tests {
 
   #[test]
   fn notifications_wrap_within_their_borders() {
-    let (mut app, _) = App::new("~/p".into(), 100);
+    let (mut app, _) = App::new("/p".into(), "~/p".into(), 100);
     // The two words fit on one 50-column row, but not within the borders and padding.
     app.notify("Copied", format!("{} {}", "a".repeat(23), "b".repeat(24)), false);
     let area = Rect::new(0, 0, 60, 20);
@@ -1029,7 +1029,7 @@ mod tests {
 
   #[test]
   fn places_the_cursor_after_wide_characters() {
-    let (mut app, _) = App::new("~/p".into(), 100);
+    let (mut app, _) = App::new("/p".into(), "~/p".into(), 100);
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(20, 3)).unwrap();
     let mut cursor_after = |text: &str| {
       app.input.text = text.into();

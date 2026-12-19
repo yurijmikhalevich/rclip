@@ -264,11 +264,12 @@ rclip --interactive
 | Copy image | Ctrl+Y | y |
 | Copy image path | Ctrl+P | p |
 | Download image | Ctrl+S | s |
+| Search for more/fewer like the image | | + / - |
 | Quit | Ctrl+C | |
 
 In search, Enter runs the query, and Down or Esc focuses the results. While you type a path, the folders and images it completes to are listed under it, and the rest of the path Tab completes to is shown dimmed; Up/Down select one, Enter chooses it, and Esc closes the list. The search field takes the shell's editing keys: Ctrl+A/E go to the start/end, Alt+B/F or Ctrl/Alt+Left/Right move by word, Alt+Backspace or Ctrl+W deletes the word before the cursor, Alt+D the word after it, and Ctrl+U/K everything before/after it. In the grid, arrows or hjkl navigate and Enter opens detail; in detail, Left/Right or h/l browse and Esc returns to the grid. With a mouse, double-click a grid image to open it and the detail image to go back; click a filmstrip thumbnail to select it.
 
-Copy and download act on the focused grid result or the detail image, and are unavailable while the grid's search input is focused. In detail, their Ctrl shortcuts work while typing, and Ctrl+O keeps search focus and cursor position in either view. Copying images requires Kitty 0.27+ and a discoverable `kitten` executable.
+`+` adds the focused grid result or the detail image to the query, and `-` subtracts it, then searches; the query shows its path, relative to the searched folder, to edit. Copy and download act on the focused grid result or the detail image, and are unavailable while the grid's search input is focused. In detail, their Ctrl shortcuts work while typing, and Ctrl+O keeps search focus and cursor position in either view. Copying images requires Kitty 0.27+ and a discoverable `kitten` executable.
 
 Over SSH, download saves the original file to `~/Downloads` on your local machine after Kitty asks for confirmation. It requires Kitty 0.30+ and a remote `kitten` executable (`kitten ssh` provides it). Locally, download only shows the file path.
 
