@@ -361,6 +361,27 @@ fn combine_text_query_with_image_query() {
 }
 
 #[test]
+fn image_queries_accept_paths_from_the_parent_and_home_folders() {
+  let run = Run::new();
+  let search = |query: &str| {
+    let output = rclip()
+      .args([query, "+", "bee"])
+      .current_dir(images())
+      .env("RCLIP_DATADIR", &run.datadir)
+      .env("HOME", test_images())
+      .env("USERPROFILE", test_images())
+      .output()
+      .expect("rclip runs");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap()
+  };
+  let absolute = search(images().join("cat.jpg").to_str().unwrap());
+  assert!(absolute.contains("cat.jpg"), "{absolute}");
+  assert_eq!(search("../formats/cat.jpg"), absolute);
+  assert_eq!(search("~/formats/cat.jpg"), absolute);
+}
+
+#[test]
 fn combine_image_query_with_text_query() {
   let query = images().join("cat.jpg");
   snapshot_test(
