@@ -205,7 +205,7 @@ jobs:
       # without git, the checkout downloads an archive, which has no submodules
       - run: dnf install -y git-core
       - uses: actions/checkout@v6
-      - run: git submodule update --init tests/images
+      - run: git -c safe.directory="$GITHUB_WORKSPACE" submodule update --init tests/images
       - uses: actions/download-artifact@v8
         with:
           name: rclip-${{ matrix.target }}
