@@ -9,8 +9,8 @@ use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, Focus, View, file_name};
 use super::images::{Fit, ImageKey, ImageState, Images, Variant};
-use super::query;
 use super::worker::Skipped;
+use super::{complete, query};
 use crate::kitty;
 use crate::model::is_text_query;
 
@@ -172,8 +172,8 @@ fn draw_completions(buffer: &mut Buffer, app: &App, area: Rect, x: u16) -> Rect 
     .paths
     .iter()
     .map(|path| {
-      let folder_end = path.trim_end_matches(['/', '\\']).rfind(['/', '\\']).map_or(0, |index| index + 1);
-      &path[folder_end..]
+      let (folder, _) = complete::split(path.trim_end_matches(complete::SEPARATORS)).unwrap_or_default();
+      &path[folder.len()..]
     })
     .collect();
   let first = completions.selected.map_or(0, |selected| (selected + 1).saturating_sub(rows));
@@ -802,6 +802,11 @@ mod tests {
     let border = lines[4].chars().position(|c| c == 'c').unwrap() + "c1.jpg ".len();
     let scrollbar: String = lines[4..9].iter().map(|line| line.chars().nth(border).unwrap()).collect();
     assert_eq!(scrollbar, "┃┃│││", "{}", lines.join("\n"));
+
+    // A backslash is part of a name, except on Windows.
+    let mut backslash = Screen::showing("", &paths(3), (100, 40));
+    type_path(&mut backslash, "./a", &["a\\cat.jpg"]);
+    assert_eq!(backslash.draw()[4].contains(" a\\cat.jpg "), cfg!(not(windows)));
 
     // Long names are cut in the middle to keep them narrow.
     let mut long = Screen::showing("", &paths(3), (100, 40));

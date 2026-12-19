@@ -1,9 +1,11 @@
 //! Completes the path at the end of a search term from the files on disk.
 
+/// The characters that separate folders in a path.
+pub const SEPARATORS: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
+
 /// Splits `path` into its folder, which ends with a separator, and the start of the name in it.
 pub fn split(path: &str) -> Option<(&str, &str)> {
-  let separators: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
-  Some(path.split_at(path.rfind(separators)? + 1))
+  Some(path.split_at(path.rfind(SEPARATORS)? + 1))
 }
 
 /// The folders and the image files rclip indexes in `folder`, which [`split`] gives, sorted by name ignoring case.
