@@ -552,6 +552,35 @@ esac
     tui.quit();
   }
 
+  /// A directory with copies of the test images named `names`.
+  fn test_images(names: &[&str]) -> tempfile::TempDir {
+    let directory = tempfile::tempdir().unwrap();
+    let formats = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("images").join("formats");
+    for name in names {
+      std::fs::copy(formats.join(name), directory.path().join(name)).unwrap();
+    }
+    directory
+  }
+
+  /// The labels of the cards that show what the command line finds for `args`.
+  fn labels(run: &Run, directory: &Path, args: &[&str]) -> Vec<String> {
+    let output = run.rclip(directory).arg("--json").args(args).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let results: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(!results.is_empty());
+    let label = |result: &serde_json::Value| {
+      let name = Path::new(result["filepath"].as_str().unwrap()).file_name().unwrap().to_str().unwrap().to_string();
+      format!("{:.3}  {name}", result["score"].as_f64().unwrap())
+    };
+    results.iter().map(label).collect()
+  }
+
+  /// Types `keys` and waits until the UI shows the cards labeled `labels`.
+  fn search(tui: &mut Tui, keys: &str, labels: &[String]) {
+    tui.send(keys);
+    tui.wait_until(&format!("{labels:?}"), TIMEOUT, |tui| labels.iter().all(|label| tui.screen().contains(label)));
+  }
+
   #[test]
   fn the_search_field_takes_the_shell_s_editing_keys() {
     let run = Run::new();
@@ -569,26 +598,67 @@ esac
   #[test]
   fn adds_and_subtracts_terms_as_the_command_line_does() {
     let run = Run::new();
-    let directory = tempfile::tempdir().unwrap();
-    for name in ["cat.jpg", "black kitty.jpeg", "books.jpg"] {
-      let formats = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("images").join("formats");
-      std::fs::copy(formats.join(name), directory.path().join(name)).unwrap();
-    }
+    let directory = test_images(&["cat.jpg", "black kitty.jpeg", "books.jpg"]);
+    let expected = labels(&run, directory.path(), &["kitty", "+", "books", "-", "black cat"]);
+    assert_eq!(expected.len(), 3);
     let mut tui = Tui::start(tui_command(&run, directory.path(), directory.path()), true);
-    tui.send("kitty + books - \"black cat\"\r");
-    tui.wait_for("Search results");
-    tui.wait_until("the results", TIMEOUT, |tui| !tui.screen().contains("Searching…"));
-    let screen = tui.screen();
+    search(&mut tui, "kitty + books - \"black cat\"\r", &expected);
     tui.quit();
+  }
 
-    let output = run.rclip(directory.path()).args(["--json", "-n", "kitty", "+", "books", "-", "black cat"]).output();
-    let results: Vec<serde_json::Value> = serde_json::from_slice(&output.unwrap().stdout).unwrap();
-    assert_eq!(results.len(), 3);
-    for result in results {
-      let name = Path::new(result["filepath"].as_str().unwrap()).file_name().unwrap().to_str().unwrap().to_string();
-      let label = format!("{:.3}  {name}", result["score"].as_f64().unwrap());
-      assert!(screen.contains(&label), "{label:?} is not on the screen:\n{screen}");
-    }
+  #[test]
+  fn searches_by_images_and_leaves_out_those_it_cannot_find() {
+    let run = Run::new();
+    let directory = test_images(&["cat.jpg", "black kitty.jpeg", "books.jpg", "camera.jpg"]);
+    let by_images = labels(&run, directory.path(), &["./cat.jpg", "+", "kitty", "-", "./black kitty.jpeg"]);
+    // The images searched by are not among the results.
+    assert_eq!(by_images.len(), 2);
+    let by_text = labels(&run, directory.path(), &["-n", "kitty"]);
+    let mut tui = Tui::start(tui_command(&run, directory.path(), directory.path()), true);
+    // The path is escaped as terminals escape a dropped file's path.
+    search(&mut tui, "./cat.jpg + kitty - ./black\\ kitty.jpeg", &by_images);
+    tui.send("\x15kitty + ./missing.jpg");
+    tui.wait_for(" Image not found ");
+    search(&mut tui, "", &by_text);
+    tui.quit();
+  }
+
+  #[test]
+  fn downloads_the_image_a_url_links_to_once_the_query_is_submitted() {
+    let run = Run::new();
+    let directory = test_images(&["black kitty.jpeg", "books.jpg", "camera.jpg"]);
+    let image = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/images/formats/cat.jpg")).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/cat.jpg", listener.local_addr().unwrap());
+    let downloads = Arc::new(Mutex::new(0));
+    let counted = Arc::clone(&downloads);
+    std::thread::spawn(move || {
+      for stream in listener.incoming() {
+        let mut stream = stream.unwrap();
+        // Read the whole request: closing a connection with unread data can reset it.
+        let mut request = Vec::new();
+        let mut byte = [0];
+        while !request.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap() == 1 {
+          request.push(byte[0]);
+        }
+        *counted.lock().unwrap() += 1;
+        let headers = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", image.len());
+        stream.write_all(&[headers.as_bytes(), &image].concat()).unwrap();
+      }
+    });
+    let submitted = labels(&run, directory.path(), &[&url, "-", "books"]);
+    let edited = labels(&run, directory.path(), &["-n", &url, "-", "books", "+", "camera"]);
+    let downloaded = *downloads.lock().unwrap();
+    let mut tui = Tui::start(tui_command(&run, directory.path(), directory.path()), true);
+    tui.send(&format!("{url} - books"));
+    tui.wait_for(" Press Enter to search by the URL ");
+    assert_eq!(*downloads.lock().unwrap(), downloaded);
+    search(&mut tui, "\r", &submitted);
+    assert!(!tui.screen().contains("Press Enter"));
+    // Editing the query searches by the downloaded image without downloading it again.
+    search(&mut tui, " + camera", &edited);
+    assert_eq!(*downloads.lock().unwrap(), downloaded + 1);
+    tui.quit();
   }
 
   fn clipboard_png() -> Vec<u8> {

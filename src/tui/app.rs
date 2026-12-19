@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::query;
-use super::worker::{Request, Response, TuiResult};
+use super::worker::{Request, Response, Skipped, TuiResult};
 use crate::db::ImageCursor;
 
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
@@ -181,6 +181,8 @@ pub struct App {
   pub status: Option<&'static str>,
   /// Whether the results are ranked search results rather than browsed images.
   pub ranked: bool,
+  /// The terms that the last search left out, and why.
+  pub skipped: Vec<(String, Skipped)>,
   pub notifications: Vec<Notification>,
   /// The first visible line of the grid.
   pub scroll: usize,
@@ -213,6 +215,7 @@ impl App {
       show_selected_path: false,
       status: None,
       ranked: false,
+      skipped: Vec::new(),
       notifications: Vec::new(),
       scroll: 0,
       reveal_selection: false,
@@ -227,7 +230,7 @@ impl App {
       batch_size,
       debounce: None,
     };
-    let effects = app.begin_search(String::new());
+    let effects = app.begin_search(String::new(), false);
     (app, effects)
   }
 
@@ -245,7 +248,7 @@ impl App {
     self.notifications.retain(|notification| notification.expires > now);
     if self.debounce.is_some_and(|deadline| deadline <= now) {
       self.debounce = None;
-      return self.begin_search(self.input.query().to_string());
+      return self.begin_search(self.input.query().to_string(), false);
     }
     Vec::new()
   }
@@ -259,7 +262,7 @@ impl App {
     });
   }
 
-  fn begin_search(&mut self, query: String) -> Vec<Effect> {
+  fn begin_search(&mut self, query: String, submitted: bool) -> Vec<Effect> {
     self.generation += 1;
     self.pending_detail_advance = false;
     self.loading_more = false;
@@ -267,7 +270,8 @@ impl App {
     self.next_cursor = None;
     self.remaining.clear();
     self.status = Some("Searching…");
-    let request = if query::parse(&query).is_empty() { Request::Browse(None) } else { Request::Search(query) };
+    let request =
+      if query::parse(&query).is_empty() { Request::Browse(None) } else { Request::Search { query, submitted } };
     vec![Effect::Request(self.generation, request)]
   }
 
@@ -278,14 +282,22 @@ impl App {
 
   pub fn on_response(&mut self, response: Response) -> Vec<Effect> {
     let (current, append) = match &response.request {
-      Request::Search(query) => (self.input.query() == query, false),
+      Request::Search { query, .. } => (self.input.query() == query, false),
       Request::Browse(after) => (self.browsing(), after.is_some()),
     };
     if response.generation != self.generation || !current {
       return Vec::new();
     }
-    let ranked = matches!(response.request, Request::Search(_));
+    let ranked = matches!(response.request, Request::Search { .. });
+    if !append {
+      self.skipped = response.skipped;
+    }
     match response.outcome {
+      // A search that left out every term searched nothing, so the results stay until one of them can be used.
+      Ok(_) if ranked && query::parse(self.input.query()).len() == self.skipped.len() => {
+        self.status = None;
+        Vec::new()
+      }
       Ok((results, next_cursor)) => {
         let has_results = !results.is_empty();
         self.show_results(results, next_cursor, append, ranked);
@@ -381,6 +393,26 @@ impl App {
         Vec::new()
       }
       View::Detail => self.load_more(),
+    }
+  }
+
+  /// Why the search may differ from what the query asks for, as the images in it that the search left out.
+  pub fn hint(&self) -> Option<String> {
+    let reasons: Vec<&Skipped> = query::parse(self.input.query())
+      .iter()
+      .filter_map(|term| self.skipped.iter().find(|(skipped, _)| *skipped == term.text).map(|(_, reason)| reason))
+      .collect();
+    if reasons.contains(&&Skipped::NotDownloaded) {
+      return Some("Press Enter to search by the URL".into());
+    }
+    match reasons[..] {
+      [] => None,
+      [Skipped::Failed(message)] => Some(message.clone()),
+      [Skipped::NotFound] => Some("Image not found".into()),
+      _ if reasons.iter().all(|reason| **reason == Skipped::NotFound) => {
+        Some(format!("{} images not found", reasons.len()))
+      }
+      _ => Some(format!("{} images ignored", reasons.len())),
     }
   }
 
@@ -484,7 +516,7 @@ impl App {
     match key.code {
       KeyCode::Enter => {
         self.debounce = None;
-        self.begin_search(self.input.query().to_string())
+        self.begin_search(self.input.query().to_string(), true)
       }
       KeyCode::Down | KeyCode::Esc => {
         self.pending_detail_advance = false;
@@ -595,8 +627,13 @@ mod tests {
 
   fn respond(app: &mut App, effects: Vec<Effect>, count: usize, cursor: Option<ImageCursor>) {
     let Some(Effect::Request(generation, request)) = effects.into_iter().next() else { panic!("expected a request") };
-    let scored = matches!(request, Request::Search(_));
-    app.on_response(Response { generation, request, outcome: Ok((results(0..count, scored), cursor)) });
+    let scored = matches!(request, Request::Search { .. });
+    app.on_response(Response {
+      generation,
+      request,
+      outcome: Ok((results(0..count, scored), cursor)),
+      skipped: Vec::new(),
+    });
   }
 
   /// Stands in for the worker: a library of `total` images that is browsed a page at a time.
@@ -613,7 +650,7 @@ mod tests {
         let Effect::Request(generation, request) = effect else { panic!("expected a request, got {effect:?}") };
         self.requests.push(request.clone());
         let outcome = match &request {
-          Request::Search(_) => (results(0..self.total, true), None),
+          Request::Search { .. } => (results(0..self.total, true), None),
           Request::Browse(after) => {
             // The fake cursor's timestamp is the index of the next image.
             let start = after.as_ref().map_or(0, |cursor| cursor.modified_at as usize);
@@ -622,7 +659,7 @@ mod tests {
             (results(start..end, false), (end < self.total).then_some(next))
           }
         };
-        app.on_response(Response { generation, request, outcome: Ok(outcome) });
+        app.on_response(Response { generation, request, outcome: Ok(outcome), skipped: Vec::new() });
       }
     }
 
@@ -676,7 +713,7 @@ mod tests {
     assert_eq!(app.input.text, "cat");
     let deadline = app.next_deadline().unwrap();
     assert!(app.tick(deadline - Duration::from_millis(1)).is_empty());
-    assert_eq!(app.tick(deadline), [Effect::Request(2, Request::Search("cat".into()))]);
+    assert_eq!(app.tick(deadline), [Effect::Request(2, Request::Search { query: "cat".into(), submitted: false })]);
     // Spaces around the query don't change it, so they don't restart the search.
     type_text(&mut app, " ");
     assert_eq!(app.next_deadline(), None);
@@ -779,6 +816,7 @@ mod tests {
       generation,
       request,
       outcome: Err("interactive mode supports text queries only".into()),
+      skipped: Vec::new(),
     });
     assert_eq!(app.notifications[0].title, "Search failed");
     assert!(app.notifications[0].error);
@@ -791,7 +829,12 @@ mod tests {
     respond(&mut app, effects, 25, cursor());
     let page = app.after_frame(0);
     assert_eq!(page, [Effect::Request(1, Request::Browse(cursor()))]);
-    app.on_response(Response { generation: 1, request: Request::Browse(cursor()), outcome: Err("failed".into()) });
+    app.on_response(Response {
+      generation: 1,
+      request: Request::Browse(cursor()),
+      outcome: Err("failed".into()),
+      skipped: Vec::new(),
+    });
     assert!(app.after_frame(0).is_empty());
     app.scroll_grid(1, 0);
     assert_eq!(app.after_frame(0), page);
@@ -805,7 +848,12 @@ mod tests {
     // The page fails after typing has scheduled the next search, but before that search starts.
     type_text(&mut app, "c");
     app.on_key(key(KeyCode::Backspace));
-    app.on_response(Response { generation: 1, request: Request::Browse(cursor()), outcome: Err("failed".into()) });
+    app.on_response(Response {
+      generation: 1,
+      request: Request::Browse(cursor()),
+      outcome: Err("failed".into()),
+      skipped: Vec::new(),
+    });
     let effects = app.tick(Instant::now() + DEBOUNCE);
     respond(&mut app, effects, 25, cursor());
     assert_eq!(app.after_frame(0), [Effect::Request(2, Request::Browse(cursor()))]);
@@ -916,7 +964,7 @@ mod tests {
     let (mut app, mut library) = browsing(2, 25);
     type_text(&mut app, "cat");
     let effects = app.on_key(key(KeyCode::Enter));
-    assert_eq!(effects, [Effect::Request(2, Request::Search("cat".into()))]);
+    assert_eq!(effects, [Effect::Request(2, Request::Search { query: "cat".into(), submitted: true })]);
     assert_eq!(app.status, Some("Searching…"));
     library.answer(&mut app, effects);
     assert_eq!((app.focus, app.ranked, app.status, app.show_selected_path), (Focus::Search, true, None, false));
@@ -930,7 +978,10 @@ mod tests {
   fn submitting_searches_at_once_and_only_once() {
     let (mut app, _) = browsing(2, 25);
     type_text(&mut app, " cat ");
-    assert_eq!(app.on_key(key(KeyCode::Enter)), [Effect::Request(2, Request::Search("cat".into()))]);
+    assert_eq!(
+      app.on_key(key(KeyCode::Enter)),
+      [Effect::Request(2, Request::Search { query: "cat".into(), submitted: true })]
+    );
     assert!(app.tick(Instant::now() + DEBOUNCE).is_empty());
     assert_eq!(app.next_deadline(), None);
   }
@@ -944,7 +995,7 @@ mod tests {
     type_text(&mut app, "t");
     assert!(app.tick(first_deadline).is_empty());
     let deadline = app.next_deadline().unwrap();
-    assert_eq!(app.tick(deadline), [Effect::Request(2, Request::Search("cat".into()))]);
+    assert_eq!(app.tick(deadline), [Effect::Request(2, Request::Search { query: "cat".into(), submitted: false })]);
     assert!(app.tick(deadline + DEBOUNCE).is_empty());
   }
 
@@ -968,7 +1019,7 @@ mod tests {
     let (mut app, mut library) = browsing(2, 25);
     type_text(&mut app, "- fence");
     let effects = app.on_key(key(KeyCode::Enter));
-    assert_eq!(effects, [Effect::Request(2, Request::Search("- fence".into()))]);
+    assert_eq!(effects, [Effect::Request(2, Request::Search { query: "- fence".into(), submitted: true })]);
     library.answer(&mut app, effects);
     assert!(app.ranked);
   }
@@ -989,6 +1040,63 @@ mod tests {
     assert!(matches!(page[..], [Effect::Request(3, Request::Browse(Some(_)))]));
     library.answer(&mut app, page);
     assert_eq!(app.results.len(), 26);
+  }
+
+  /// Answers the search in `effects` with `count` results, leaving out `skipped`.
+  fn respond_skipping(app: &mut App, effects: Vec<Effect>, count: usize, skipped: &[(&str, Skipped)]) {
+    let Some(Effect::Request(generation, request)) = effects.into_iter().next() else { panic!("expected a request") };
+    let skipped = skipped.iter().map(|(term, reason)| (term.to_string(), reason.clone())).collect();
+    app.on_response(Response { generation, request, outcome: Ok((results(0..count, true), None)), skipped });
+  }
+
+  #[test]
+  fn downloads_urls_only_for_submitted_queries() {
+    let (mut app, _) = browsing(2, 25);
+    type_text(&mut app, "https://x/cat.jpg");
+    let typed = Request::Search { query: "https://x/cat.jpg".into(), submitted: false };
+    assert_eq!(app.tick(Instant::now() + DEBOUNCE), [Effect::Request(2, typed)]);
+    let submitted = Request::Search { query: "https://x/cat.jpg".into(), submitted: true };
+    assert_eq!(app.on_key(key(KeyCode::Enter)), [Effect::Request(3, submitted)]);
+  }
+
+  #[test]
+  fn a_search_that_leaves_out_every_term_keeps_the_results() {
+    let (mut app, _) = browsing(2, 25);
+    type_text(&mut app, "./ca - https://x/y.jpg");
+    let effects = app.tick(Instant::now() + DEBOUNCE);
+    respond_skipping(&mut app, effects, 0, &[("./ca", Skipped::NotFound), ("https://x/y.jpg", Skipped::NotDownloaded)]);
+    assert_eq!((app.results.len(), app.ranked, app.status), (2, false, None));
+    assert_eq!(app.hint().as_deref(), Some("Press Enter to search by the URL"));
+
+    type_text(&mut app, " + cat");
+    let effects = app.tick(Instant::now() + DEBOUNCE);
+    respond_skipping(&mut app, effects, 1, &[("./ca", Skipped::NotFound), ("https://x/y.jpg", Skipped::NotDownloaded)]);
+    assert_eq!((app.results.len(), app.ranked), (1, true));
+  }
+
+  #[test]
+  fn hints_at_the_images_that_the_search_left_out() {
+    let (mut app, _) = browsing(2, 25);
+    type_text(&mut app, "./a.jpg + ./b.jpg - cat");
+    let effects = app.on_key(key(KeyCode::Enter));
+    let failed = Skipped::Failed("File \"./b.jpg\" is not an image.".into());
+    respond_skipping(&mut app, effects, 1, &[("./b.jpg", failed.clone())]);
+    assert_eq!(app.hint().as_deref(), Some("File \"./b.jpg\" is not an image."));
+    for (skipped, hint) in [
+      (vec![("./a.jpg", Skipped::NotFound)], "Image not found"),
+      (vec![("./a.jpg", Skipped::NotFound), ("./b.jpg", Skipped::NotFound)], "2 images not found"),
+      (vec![("./a.jpg", Skipped::NotFound), ("./b.jpg", failed.clone())], "2 images ignored"),
+    ] {
+      let effects = app.on_key(key(KeyCode::Enter));
+      respond_skipping(&mut app, effects, 1, &skipped);
+      assert_eq!(app.hint().as_deref(), Some(hint));
+    }
+    // Only the terms still in the query count.
+    app.on_key(ctrl('u'));
+    type_text(&mut app, "./a.jpg");
+    assert_eq!(app.hint().as_deref(), Some("Image not found"));
+    app.on_key(key(KeyCode::Backspace));
+    assert_eq!(app.hint(), None);
   }
 
   #[test]
@@ -1253,7 +1361,7 @@ mod tests {
     assert_eq!(app.status, Some("Loading…"));
     type_text(&mut app, "cat");
     let search = app.tick(Instant::now() + DEBOUNCE);
-    assert_eq!(search, [Effect::Request(2, Request::Search("cat".into()))]);
+    assert_eq!(search, [Effect::Request(2, Request::Search { query: "cat".into(), submitted: false })]);
     library.answer(&mut app, page);
     assert_eq!((app.results.len(), app.ranked), (25, false));
     library.answer(&mut app, search);
@@ -1286,7 +1394,12 @@ mod tests {
       }
       let page = if detail { app.on_key(key(KeyCode::Right)) } else { app.after_frame(0) };
       let Some(Effect::Request(generation, request)) = page.into_iter().next() else { panic!("expected a request") };
-      app.on_response(Response { generation, request: request.clone(), outcome: Err("page failed".into()) });
+      app.on_response(Response {
+        generation,
+        request: request.clone(),
+        outcome: Err("page failed".into()),
+        skipped: Vec::new(),
+      });
       let notification = &app.notifications[0];
       assert_eq!(
         (notification.title.as_str(), notification.message.as_str()),
