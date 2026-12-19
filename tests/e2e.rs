@@ -379,6 +379,10 @@ fn image_queries_accept_paths_from_the_parent_and_home_folders() {
   assert!(absolute.contains("cat.jpg"), "{absolute}");
   assert_eq!(search("../formats/cat.jpg"), absolute);
   assert_eq!(search("~/formats/cat.jpg"), absolute);
+  if cfg!(windows) {
+    assert_eq!(search("..\\formats\\cat.jpg"), absolute);
+    assert_eq!(search("~\\formats\\cat.jpg"), absolute);
+  }
 }
 
 #[test]
