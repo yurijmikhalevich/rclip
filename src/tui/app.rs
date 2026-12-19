@@ -564,12 +564,7 @@ impl App {
         let effects = if self.completions.is_none() { self.refresh_completions() } else { Vec::new() };
         match self.tab_completion() {
           Some(path) => self.complete_to(&path),
-          None => {
-            if let Some(completions) = &mut self.completions {
-              completions.selected = Some(0);
-            }
-            effects
-          }
+          None => effects,
         }
       }
       KeyCode::Enter => {
@@ -646,19 +641,10 @@ impl App {
     }
   }
 
-  /// The path that Tab completes the path at the cursor to: the selected or only completion, or as far as they all
-  /// go.
+  /// The path that Tab completes the path at the cursor to: the selected completion, or the first one.
   fn tab_completion(&self) -> Option<String> {
     let completions = self.completions.as_ref()?;
-    if let Some(index) = completions.selected {
-      return Some(completions.paths[index].clone());
-    }
-    let (first, rest) = completions.paths.split_first()?;
-    let common = rest.iter().fold(first.as_str(), |common, path| {
-      let length = common.chars().zip(path.chars()).take_while(|(a, b)| a == b).map(|(c, _)| c.len_utf8()).sum();
-      &common[..length]
-    });
-    (common.chars().count() > self.completion_target()?.chars().count()).then(|| common.to_string())
+    Some(completions.paths[completions.selected.unwrap_or(0)].clone())
   }
 
   /// The rest of the path that Tab would complete the query's last path to, for the search field to show dimmed after
@@ -673,11 +659,16 @@ impl App {
     (!rest.is_empty()).then_some(rest)
   }
 
-  /// Replaces the path at the cursor with `path`, quoted if it has to be, and puts the cursor after it.
+  /// Replaces the path at the cursor with `path`, quoted if it has to be, and puts the cursor after it. A folder that
+  /// ends the query is left unclosed by its quote, as shells do, so that its path can still be typed and completed.
   fn complete_to(&mut self, path: &str) -> Vec<Effect> {
     let Some(term) = self.term_at_cursor() else { return Vec::new() };
     let (_, target) = split_multiplier(&term.text);
-    let text = quote(&format!("{}{path}", &term.text[..term.text.len() - target.len()]));
+    let mut text = quote(&format!("{}{path}", &term.text[..term.text.len() - target.len()]));
+    let folder = complete::split(path).is_some_and(|(_, name)| name.is_empty());
+    if folder && term.span.end == self.input.len() && text.starts_with('"') {
+      text.pop();
+    }
     let start = self.input.byte_index(term.span.start);
     let end = self.input.byte_index(term.span.end);
     self.input.text.replace_range(start..end, &text);
@@ -1283,38 +1274,38 @@ mod tests {
     assert_eq!(list(&mut app, effects, &["cat.jpg", "cats/", "dog.png"]), []);
     assert_eq!(shown(&app), Some((vec!["./cat.jpg", "./cats/", "./dog.png"], None)));
     assert_eq!(app.hotkeys()[..2], [("Up/Down".into(), "Select path"), ("Esc".into(), "Close")]);
-    // Typing filters what the folder holds without listing it again, and the rest of the path is shown dimmed.
+    // Typing filters what the folder holds without listing it again, and the rest of the first path is shown dimmed.
     assert_eq!(type_text(&mut app, "c"), []);
-    assert_eq!((shown(&app), app.ghost()), (Some((vec!["./cat.jpg", "./cats/"], None)), Some("at".into())));
+    assert_eq!((shown(&app), app.ghost()), (Some((vec!["./cat.jpg", "./cats/"], None)), Some("at.jpg".into())));
+    let mut select = |code: KeyCode| {
+      assert_eq!(app.on_key(key(code)), [], "{code:?}");
+      (shown(&app).and_then(|(_, selected)| selected), app.ghost())
+    };
+    assert_eq!(select(KeyCode::Down), (Some(0), Some("at.jpg".into())));
+    assert_eq!(select(KeyCode::Down), (Some(1), Some("ats/".into())));
+    assert_eq!(select(KeyCode::Down), (Some(1), Some("ats/".into())));
+    assert_eq!(select(KeyCode::Up), (Some(0), Some("at.jpg".into())));
+    assert_eq!(select(KeyCode::Up), (None, Some("at.jpg".into())));
+    // Tab completes to the first path, or the selected one.
     app.debounce = None;
     assert_eq!(app.on_key(key(KeyCode::Tab)), []);
-    assert_eq!((app.input.text.as_str(), app.ghost(), app.debounce.is_some()), ("kitty + 2:./cat", None, true));
-    // With nothing they all share left, Tab selects the first, and then completes to it.
-    app.on_key(key(KeyCode::Tab));
-    assert_eq!((shown(&app), app.ghost()), (Some((vec!["./cat.jpg", "./cats/"], Some(0))), Some(".jpg".into())));
-    let mut selected = |code: KeyCode| {
-      assert_eq!(app.on_key(key(code)), [], "{code:?}");
-      shown(&app).and_then(|(_, selected)| selected)
-    };
-    assert_eq!(selected(KeyCode::Down), Some(1));
-    assert_eq!(selected(KeyCode::Down), Some(1));
-    assert_eq!(selected(KeyCode::Up), Some(0));
-    assert_eq!(selected(KeyCode::Up), None);
-    assert_eq!(selected(KeyCode::Down), Some(0));
-    assert_eq!(app.on_key(key(KeyCode::Enter)), []);
-    assert_eq!((app.input.text.as_str(), shown(&app), app.focus), ("kitty + 2:./cat.jpg", None, Focus::Search));
-    // Text ends the completions, and a path in the middle of the query completes without being shown dimmed. Its
-    // folder is listed again, as the cursor left it.
-    assert_eq!(type_text(&mut app, " - dog"), []);
-    let effects = (0.." - dog".len()).flat_map(|_| app.on_key(key(KeyCode::Left))).collect();
-    list(&mut app, effects, &["cat.jpg", "cats/", "dog.png"]);
+    assert_eq!((app.input.text.as_str(), shown(&app), app.debounce.is_some()), ("kitty + 2:./cat.jpg", None, true));
     for _ in 0..".jpg".len() {
       app.on_key(key(KeyCode::Backspace));
     }
-    assert_eq!((shown(&app).map(|(paths, _)| paths.len()), app.ghost()), (Some(2), None));
     app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Down));
+    let listing = app.on_key(key(KeyCode::Enter));
+    assert_eq!(listing, [Effect::List("./cats/".into())]);
+    assert_eq!((app.input.text.as_str(), app.focus), ("kitty + 2:./cats/", Focus::Search));
+    // Text ends the completions, and a path in the middle of the query completes without being shown dimmed.
+    assert_eq!(type_text(&mut app, " - dog"), []);
+    let effects: Vec<Effect> = (0.." - dog".len()).flat_map(|_| app.on_key(key(KeyCode::Left))).collect();
+    assert_eq!(effects, [], "the folder is still being listed");
+    list(&mut app, listing, &["a.jpg", "b.jpg"]);
+    assert_eq!((shown(&app).map(|(paths, _)| paths.len()), app.ghost()), (Some(2), None));
     app.on_key(key(KeyCode::Tab));
-    assert_eq!(app.input.text, "kitty + 2:./cat.jpg - dog");
+    assert_eq!(app.input.text, "kitty + 2:./cats/a.jpg - dog");
   }
 
   #[test]
@@ -1330,10 +1321,9 @@ mod tests {
     assert!(shown(&app).is_some());
     app.on_key(key(KeyCode::Esc));
     assert_eq!((shown(&app), app.focus), (None, Focus::Search));
-    // Tab opens them again.
+    // Tab still completes.
     app.on_key(key(KeyCode::Tab));
-    assert_eq!(shown(&app), Some((vec!["./cat.jpg", "./dog.png"], Some(0))));
-    app.on_key(key(KeyCode::Esc));
+    assert_eq!((app.input.text.as_str(), shown(&app)), ("./cat.jpg", None));
     app.on_key(key(KeyCode::Esc));
     assert_eq!(app.focus, Focus::Results);
   }
@@ -1366,17 +1356,40 @@ mod tests {
     let effects = type_text(&mut app, "cat - ./My");
     list(&mut app, effects, &["My Photos/"]);
     assert_eq!(app.ghost().as_deref(), Some(" Photos/"));
+    // A folder that ends the query is left in an open quote, so that its rest is still shown and completed.
     let effects = app.on_key(key(KeyCode::Tab));
-    assert_eq!(app.input.text, "cat - \"./My Photos/\"");
+    assert_eq!(app.input.text, "cat - \"./My Photos/");
     assert_eq!(effects, [Effect::List("./My Photos/".into())]);
+    list(&mut app, effects, &["Cats/", "dog.jpg"]);
+    assert_eq!(app.ghost().as_deref(), Some("Cats/"));
+    let effects = type_text(&mut app, "d");
+    assert_eq!((effects, app.ghost().as_deref()), (vec![], Some("og.jpg")));
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.input.text, "cat - \"./My Photos/dog.jpg\"");
+    // After a closing quote, the rest of the path isn't shown.
+    app.on_key(key(KeyCode::Backspace));
+    app.on_key(key(KeyCode::Backspace));
+    assert_eq!((app.input.text.as_str(), app.ghost().as_deref()), ("cat - \"./My Photos/dog.jp", Some("g")));
+    type_text(&mut app, "\"");
+    assert_eq!(app.ghost(), None);
+    // A folder followed by more of the query is closed.
+    app.on_key(ctrl('u'));
+    let effects = type_text(&mut app, "./My - dog");
+    for _ in 0.." - dog".len() {
+      app.on_key(key(KeyCode::Left));
+    }
+    list(&mut app, effects, &["My Photos/"]);
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.input.text, "\"./My Photos/\" - dog");
     // Windows doesn't allow quotes in names.
     if !cfg!(windows) {
+      app.on_key(ctrl('e'));
+      let mut effects = type_text(&mut app, " + ./My Photos/");
+      assert_eq!(effects.remove(0), Effect::List("./".into()));
       list(&mut app, effects, &["a \"b\".jpg"]);
-      // After the closing quote, the rest of the path isn't shown.
-      assert_eq!(app.ghost(), None);
       app.on_key(key(KeyCode::Tab));
-      assert_eq!(app.input.text, "cat - \"./My Photos/a \\\"b\\\".jpg\"");
-      assert_eq!(query::parse(&app.input.text)[1].text, "./My Photos/a \"b\".jpg");
+      assert_eq!(app.input.text, "\"./My Photos/\" - dog + \"./My Photos/a \\\"b\\\".jpg\"");
+      assert_eq!(query::parse(&app.input.text)[2].text, "./My Photos/a \"b\".jpg");
     }
   }
 
