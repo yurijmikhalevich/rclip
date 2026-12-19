@@ -134,6 +134,9 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) -> u16 {
         _ => spans.push(Span::styled(c.to_string(), char_style)),
       }
     }
+    if let Some(ghost) = app.ghost().filter(|_| focused && !app.input.selected) {
+      spans.push(Span::styled(ghost, muted()));
+    }
     Paragraph::new(Line::from(spans)).style(style).render(inner, frame.buffer_mut());
   }
   if focused {
@@ -706,16 +709,26 @@ mod tests {
 
   #[test]
   fn shows_completions_by_name_under_the_term_they_complete() {
-    let mut screen = Screen::showing("", &paths(3), (100, 40));
-    for c in "cat + ./photos/c".chars() {
-      screen.press(KeyCode::Char(c));
+    // Types `text` and lists the folder of its last path as `names`.
+    fn type_path(screen: &mut Screen, text: &str, names: &[&str]) {
+      for c in text.chars() {
+        screen.press(KeyCode::Char(c));
+      }
+      let target = screen.app.completion_target().unwrap();
+      let (folder, _) = crate::tui::complete::split(&target).unwrap();
+      screen.app.listed(folder.into(), names.iter().map(|name| name.to_string()).collect());
     }
-    let completions = ["./photos/cat.jpg", "./photos/cats/", "./photos/cow.png"].map(String::from);
-    screen.press(KeyCode::Tab);
-    screen.app.complete(screen.app.completion_target().unwrap(), completions.to_vec());
-    screen.press(KeyCode::Tab);
-    screen.press(KeyCode::Tab);
+    let mut screen = Screen::showing("", &paths(3), (100, 40));
+    type_path(&mut screen, "cat + ./photos/c", &["cat.jpg", "cats/", "cow.png"]);
+    screen.press(KeyCode::Down);
+    screen.press(KeyCode::Down);
     let lines = screen.draw();
+    // The rest of the selected path follows the query, dimmed.
+    assert!(lines[2].contains("cat + ./photos/cats/"), "{}", lines[2]);
+    let buffer = screen.terminal.backend().buffer();
+    let ghost = (2 + "cat + ./photos/c".len()) as u16;
+    assert!(buffer[(ghost, 2)].modifier.contains(Modifier::DIM));
+    assert!(!buffer[(ghost - 1, 2)].modifier.contains(Modifier::DIM));
     // The dropdown starts below the search field, at the term being completed.
     let column = 2 + "cat + ".len();
     let row = |index: usize| lines[4 + index].chars().skip(column).take(11).collect::<String>();
@@ -729,26 +742,16 @@ mod tests {
     assert_eq!(screen.hits.completions, Rect::new(column as u16, 4, 11, 5));
     // Near the right edge, they move left to fit.
     let mut narrow = Screen::showing("", &paths(3), (40, 40));
-    for c in "a long query to the right edge + ./c".chars() {
-      narrow.press(KeyCode::Char(c));
-    }
-    narrow.press(KeyCode::Tab);
-    narrow.app.complete(
-      narrow.app.completion_target().unwrap(),
-      ["./c/a-long-name.jpg", "./c/b.jpg"].map(String::from).to_vec(),
-    );
+    type_path(&mut narrow, "a long query to the right edge + ./c/", &["a-long-name.jpg", "b.jpg"]);
     let lines = narrow.draw();
     assert!(lines[5].ends_with("┃ a-long-name.jpg ┃"), "{}", lines[5]);
 
     // In a short terminal, fewer of them are shown, keeping the selected one in view.
     let mut short = Screen::showing("", &paths(3), (100, 12));
-    for c in "./c".chars() {
-      short.press(KeyCode::Char(c));
-    }
-    short.press(KeyCode::Tab);
-    short.app.complete(short.app.completion_target().unwrap(), (0..9).map(|index| format!("./c{index}.jpg")).collect());
+    let names: Vec<String> = (0..9).map(|index| format!("c{index}.jpg")).collect();
+    type_path(&mut short, "./c", &names.iter().map(String::as_str).collect::<Vec<_>>());
     for _ in 0..6 {
-      short.press(KeyCode::Tab);
+      short.press(KeyCode::Down);
     }
     let lines = short.draw();
     let shown: Vec<&str> = lines[5..9]
