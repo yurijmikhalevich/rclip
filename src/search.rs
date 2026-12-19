@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Result, anyhow};
 
 use crate::db::{Db, ImageCursor};
-use crate::model::{FeatureVector, Model, QueryError, is_file_path, split_multiplier};
+use crate::model::{FeatureVector, Model, QueryError, is_file_path, query_file, split_multiplier};
 use crate::walk::PathFilter;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -204,7 +204,7 @@ fn query_image_paths<'a>(cwd: &Path, queries: impl Iterator<Item = &'a String>) 
   queries
     .map(|query| split_multiplier(query).1)
     .filter(|query| is_file_path(query))
-    .map(|query| absolute_path(cwd, query.strip_prefix("file://").unwrap_or(query)).to_string_lossy().into_owned())
+    .map(|query| absolute_path(cwd, &query_file(query)).to_string_lossy().into_owned())
     .collect()
 }
 
