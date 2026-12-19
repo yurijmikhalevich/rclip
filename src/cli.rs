@@ -117,9 +117,10 @@ pub struct Args {
 
   /// a gitignore pattern of files and directories to skip, e.g. "*.png" or "Archive/" (matched from the current
   /// directory, with "/" between folders, ignoring case); can be used multiple times; a pattern starting with "!"
-  /// indexes what rclip skips by default: hidden files and directories, @eaDir, node_modules, System Volume
-  /// Information, $RECYCLE.BIN, #recycle, #snapshot, @Recycle, @Recently-Snapshot, Lightroom's *.lrdata and
-  /// *.lrlibrary, macOS Photos' *.photoslibrary, and Nextcloud's appdata_*
+  /// indexes what rclip skips by default: hidden files and directories, @eaDir, node_modules, bower_components,
+  /// site-packages, dist-packages, __pycache__, System Volume Information, $RECYCLE.BIN, #recycle, #snapshot,
+  /// @Recycle, @Recently-Snapshot, Lightroom's *.lrdata and *.lrlibrary, macOS Photos' *.photoslibrary, and
+  /// Nextcloud's appdata_*
   #[arg(long, value_name = "PATTERN")]
   pub exclude: Vec<String>,
 
