@@ -317,14 +317,18 @@ pub fn is_http_url(query: &str) -> bool {
 pub fn is_file_path(query: &str) -> bool {
   let bytes = query.as_bytes();
   let windows_absolute = bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
-  ["/", "file://", "./", "../", "~/"].iter().any(|prefix| query.starts_with(prefix)) || windows_absolute
+  let windows_relative = cfg!(windows) && [".\\", "..\\", "~\\"].iter().any(|prefix| query.starts_with(prefix));
+  ["/", "file://", "./", "../", "~/"].iter().any(|prefix| query.starts_with(prefix))
+    || windows_absolute
+    || windows_relative
 }
 
-/// The file a path query names, with `file://` dropped and `~/` meaning the home folder, as in a shell, since the
-/// interactive UI and quoted queries have no shell to expand it.
+/// The file a path query names, with `file://` dropped and `~/` (or `~\` on Windows) meaning the home folder, as in a
+/// shell, since the interactive UI and quoted queries have no shell to expand it.
 pub fn query_file(query: &str) -> Cow<'_, str> {
   let path = query.strip_prefix("file://").unwrap_or(query);
-  match (path.strip_prefix("~/"), std::env::home_dir()) {
+  let rest = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\").filter(|_| cfg!(windows)));
+  match (rest, std::env::home_dir()) {
     (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned().into(),
     _ => path.into(),
   }
@@ -367,6 +371,9 @@ mod tests {
     ] {
       assert!(!is_text_query(query), "{query}");
     }
+    for query in [".\\cat.jpg", "..\\cat.jpg", "~\\cat.jpg"] {
+      assert_eq!(is_text_query(query), !cfg!(windows), "{query}");
+    }
   }
 
   #[test]
@@ -375,6 +382,9 @@ mod tests {
     assert_eq!(query_file("~/cat.jpg"), home.join("cat.jpg").to_string_lossy());
     assert_eq!(query_file("file:///tmp/cat.jpg"), "/tmp/cat.jpg");
     assert_eq!(query_file("../~/cat.jpg"), "../~/cat.jpg");
+    if cfg!(windows) {
+      assert_eq!(query_file("~\\cat.jpg"), home.join("cat.jpg").to_string_lossy());
+    }
   }
 
   #[test]

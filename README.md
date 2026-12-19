@@ -280,7 +280,7 @@ Run `rclip --help` (`-h`) to see this list in your terminal.
 
 | Option | Description |
 | --- | --- |
-| `query` | A text query or a path/URL to an image file. Cannot be used with `--interactive` or `--index-only`. A relative path must be prefixed with `./` or `../` (e.g. `./cat.jpg`), and `~/` is the home folder, even quoted. Any query can be prefixed with a multiplier, e.g. `2:cat` or `0.5:./cat.jpg`. |
+| `query` | A text query or a path/URL to an image file. Cannot be used with `--interactive` or `--index-only`. A relative path must be prefixed with `./` or `../` (e.g. `./cat.jpg`), and `~/` is the home folder, even quoted; on Windows, `.\`, `..\` and `~\` work too. Any query can be prefixed with a multiplier, e.g. `2:cat` or `0.5:./cat.jpg`. |
 | `--add`, `-a`, `+` `QUERY` | A query to add to the main query. Can be used multiple times. |
 | `--subtract`, `--sub`, `-s`, `-` `QUERY` | A query to subtract from the main query. Can be used multiple times. |
 | `--top`, `-t` `N` | Number of top results to display, or search results to load per batch with `--interactive`. Default: `10`, or `100` with `--interactive`; interactive maximum: `100`. |
