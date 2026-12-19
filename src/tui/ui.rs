@@ -66,8 +66,12 @@ pub fn draw(frame: &mut Frame<'_>, app: &mut App, context: &mut Context<'_>) -> 
     View::Detail => draw_detail(frame.buffer_mut(), app, context, main, &mut hits),
   }
   draw_footer(frame.buffer_mut(), app, path_line, hotkeys);
-  hits.completions =
-    draw_completions(frame.buffer_mut(), app, Rect::new(area.x, input.bottom(), area.width, main.height), term_x);
+  hits.completions = draw_completions(
+    frame.buffer_mut(),
+    app,
+    Rect::new(input.x, input.bottom() - 1, input.width, main.height + 1),
+    term_x,
+  );
   draw_notifications(frame.buffer_mut(), app, Rect::new(area.x, area.y, area.width, main.bottom()));
   hits
 }
@@ -97,8 +101,11 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) -> u16 {
     .borders(Borders::ALL)
     .border_type(border_type)
     .border_style(border_style)
-    .title_top(title(order, width.saturating_sub(status_width)).right_aligned())
-    .title_bottom(title(&format!("{} · Including subfolders", app.directory), width));
+    .title_top(title(order, width.saturating_sub(status_width)).right_aligned());
+  // The completions hang from the bottom border and would cut through its title.
+  if !(focused && app.completions.is_some()) {
+    block = block.title_bottom(title(&format!("{} · Including subfolders", app.directory), width));
+  }
   if let Some(status) = &status {
     block = block.title_top(title(status, width / 2 + 4));
   }
@@ -150,13 +157,14 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) -> u16 {
   inner.x + u16::try_from(shown_before.width()).unwrap_or(u16::MAX).min(inner.width)
 }
 
-/// Shows the paths that the search field's path completes to in `area` under it, by their names, keeping the selected
-/// one in view. They start at `x`, or as far left of it as they need to fit. Returns where they were drawn.
+/// Shows the paths that the search field's path completes to by their names, keeping the selected one in view, in
+/// `area`, which starts at the field's bottom border, so that their top border joins it. They start at `x`, or as far
+/// left of it as they need to fit. Returns where they were drawn.
 fn draw_completions(buffer: &mut Buffer, app: &App, area: Rect, x: u16) -> Rect {
   let Some(completions) = app.completions.as_ref().filter(|_| app.focus == Focus::Search) else {
     return Rect::default();
   };
-  // Inside the borders, as many as fit, up to eight.
+  // Between the field's border and their own bottom border, as many as fit, up to eight.
   let rows = usize::from(area.height.saturating_sub(2)).min(8);
   if rows == 0 {
     return Rect::default();
@@ -183,6 +191,10 @@ fn draw_completions(buffer: &mut Buffer, app: &App, area: Rect, x: u16) -> Rect 
   Paragraph::new(lines.collect::<Vec<_>>())
     .block(Block::default().borders(Borders::ALL).border_type(border_type).border_style(border_style))
     .render(dropdown, buffer);
+  // Their sides branch off the field's border, or continue its sides where they meet them.
+  let (left, right) = (dropdown.x, dropdown.right() - 1);
+  buffer[(left, dropdown.y)].set_symbol(if left == area.x { "┣" } else { "┳" });
+  buffer[(right, dropdown.y)].set_symbol(if right == area.right() - 1 { "┫" } else { "┳" });
   dropdown
 }
 
@@ -729,22 +741,26 @@ mod tests {
     let ghost = (2 + "cat + ./photos/c".len()) as u16;
     assert!(buffer[(ghost, 2)].modifier.contains(Modifier::DIM));
     assert!(!buffer[(ghost - 1, 2)].modifier.contains(Modifier::DIM));
-    // The dropdown starts below the search field, at the term being completed.
+    // The dropdown hangs from the search field's bottom border, at the term being completed.
     let column = 2 + "cat + ".len();
-    let row = |index: usize| lines[4 + index].chars().skip(column).take(11).collect::<String>();
+    let row = |index: usize| lines[3 + index].chars().skip(column).take(11).collect::<String>();
     assert_eq!(
       [row(0), row(1), row(2), row(3), row(4)],
-      ["┏━━━━━━━━━┓", "┃ cat.jpg ┃", "┃ cats/   ┃", "┃ cow.png ┃", "┗━━━━━━━━━┛"]
+      ["┳━━━━━━━━━┳", "┃ cat.jpg ┃", "┃ cats/   ┃", "┃ cow.png ┃", "┗━━━━━━━━━┛"]
     );
+    assert!(lines[3].starts_with(" ┗━━━━━━┳━━━━━━━━━┳━━"), "{}", lines[3]);
     let buffer = screen.terminal.backend().buffer();
-    let reversed = |row: usize| buffer[(column as u16 + 2, 4 + row as u16)].modifier.contains(Modifier::REVERSED);
+    let reversed = |row: usize| buffer[(column as u16 + 2, 3 + row as u16)].modifier.contains(Modifier::REVERSED);
     assert_eq!((reversed(1), reversed(2), reversed(3)), (false, true, false));
-    assert_eq!(screen.hits.completions, Rect::new(column as u16, 4, 11, 5));
+    assert_eq!(screen.hits.completions, Rect::new(column as u16, 3, 11, 5));
     // Near the right edge, they move left to fit.
     let mut narrow = Screen::showing("", &paths(3), (40, 40));
     type_path(&mut narrow, "a long query to the right edge + ./c/", &["a-long-name.jpg", "b.jpg"]);
     let lines = narrow.draw();
-    assert!(lines[5].ends_with("┃ a-long-name.jpg ┃"), "{}", lines[5]);
+    // Where their side meets the field's, it continues it.
+    assert!(lines[3].trim_end().ends_with("┳━━━━━━━━━━━━━━━━━┫"), "{}", lines[3]);
+    // The grid's scrollbar is right of the field, in the last column.
+    assert!(lines[4].strip_suffix('┃').is_some_and(|row| row.ends_with("┃ a-long-name.jpg ┃")), "{}", lines[4]);
 
     // In a short terminal, fewer of them are shown, keeping the selected one in view.
     let mut short = Screen::showing("", &paths(3), (100, 12));
@@ -754,11 +770,11 @@ mod tests {
       short.press(KeyCode::Down);
     }
     let lines = short.draw();
-    let shown: Vec<&str> = lines[5..9]
+    let shown: Vec<&str> = lines[4..10]
       .iter()
       .filter_map(|line| line.split_whitespace().find(|word| word.starts_with("c") && word.ends_with(".jpg")))
       .collect();
-    assert_eq!(shown, ["c2.jpg", "c3.jpg", "c4.jpg", "c5.jpg"], "{}", lines.join("\n"));
+    assert_eq!(shown, ["c1.jpg", "c2.jpg", "c3.jpg", "c4.jpg", "c5.jpg"], "{}", lines.join("\n"));
 
     // Leaving the search field closes them.
     screen.press(KeyCode::Esc);
