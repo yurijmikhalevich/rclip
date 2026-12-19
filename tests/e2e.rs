@@ -380,9 +380,17 @@ fn image_queries_accept_paths_from_the_parent_and_home_folders() {
   let absolute = search(images().join("cat.jpg").to_str().unwrap());
   assert!(absolute.contains("cat.jpg"), "{absolute}");
   assert_eq!(search("../formats/cat.jpg"), absolute);
-  assert_eq!(search("~/formats/cat.jpg"), absolute);
-  // In the Snap package, `HOME` is the package's own folder.
-  assert_eq!(search_with("~/formats/cat.jpg", "/nonexistent", &test_images()), absolute);
+  // snapd sets `HOME` and `SNAP_REAL_HOME` itself, so the installed Snap reads `~/` from this user's home
+  if std::env::var_os("RCLIP_TEST_RCLIP").is_some_and(|rclip| Path::new(&rclip).starts_with("/snap")) {
+    let home = std::env::home_dir().expect("the tests run with a home directory");
+    let cat = images().join("cat.jpg");
+    let query = format!("~/{}", cat.strip_prefix(home).expect("the checkout is in the home folder").display());
+    assert_eq!(search(&query), absolute);
+  } else {
+    assert_eq!(search("~/formats/cat.jpg"), absolute);
+    // In the Snap package, `HOME` is the package's own folder.
+    assert_eq!(search_with("~/formats/cat.jpg", "/nonexistent", &test_images()), absolute);
+  }
   if cfg!(windows) {
     assert_eq!(search("..\\formats\\cat.jpg"), absolute);
     assert_eq!(search("~\\formats\\cat.jpg"), absolute);
