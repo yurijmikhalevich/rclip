@@ -101,11 +101,8 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) -> u16 {
     .borders(Borders::ALL)
     .border_type(border_type)
     .border_style(border_style)
-    .title_top(title(order, width.saturating_sub(status_width)).right_aligned());
-  // The completions hang from the bottom border and would cut through its title.
-  if !(focused && app.completions.is_some()) {
-    block = block.title_bottom(title(&format!("{} · Including subfolders", app.directory), width));
-  }
+    .title_top(title(order, width.saturating_sub(status_width)).right_aligned())
+    .title_bottom(title(&format!("{} · Including subfolders", app.directory), width));
   if let Some(status) = &status {
     block = block.title_top(title(status, width / 2 + 4));
   }
@@ -748,7 +745,8 @@ mod tests {
       [row(0), row(1), row(2), row(3), row(4)],
       ["┳━━━━━━━━━┳", "┃ cat.jpg ┃", "┃ cats/   ┃", "┃ cow.png ┃", "┗━━━━━━━━━┛"]
     );
-    assert!(lines[3].starts_with(" ┗━━━━━━┳━━━━━━━━━┳━━"), "{}", lines[3]);
+    // They cover the field's bottom title without moving it.
+    assert!(lines[3].starts_with(" ┗ ~/p ·┳━━━━━━━━━┳subfolders "), "{}", lines[3]);
     let buffer = screen.terminal.backend().buffer();
     let reversed = |row: usize| buffer[(column as u16 + 2, 3 + row as u16)].modifier.contains(Modifier::REVERSED);
     assert_eq!((reversed(1), reversed(2), reversed(3)), (false, true, false));
