@@ -5,7 +5,7 @@ use clap::{ArgAction, CommandFactory, Parser};
 
 const HINTS: &str = "\
 hints:
-  - relative file path should be prefixed with ./, e.g. \"./cat.jpg\", not \"cat.jpg\"
+  - relative file path should be prefixed with ./ or ../, e.g. \"./cat.jpg\", not \"cat.jpg\"; ~/ is the home folder
   - any query can be prefixed with a multiplier, e.g. \"2:cat\", \"0.5:./cat-sleeps-on-a-chair.jpg\"; adding a \
 multiplier is especially useful when combining image and text queries because image queries are usually weighted \
 more than text ones

@@ -672,7 +672,9 @@ esac
     }
     std::fs::write(photos.join("cats.txt"), "").unwrap();
     let expected = labels(&run, directory.path(), &["kitty", "-", "./My Photos/cat.jpg"]);
-    let mut tui = Tui::start(tui_command(&run, directory.path(), directory.path()), true);
+    let mut command = tui_command(&run, directory.path(), directory.path());
+    command.env("HOME", directory.path()).env("USERPROFILE", directory.path());
+    let mut tui = Tui::start(command, true);
     // The folder is offered, and the rest of its name is shown after the query for Tab to complete.
     tui.send("kitty - ./My");
     tui.wait_for("kitty - ./My Photos/");
@@ -686,6 +688,10 @@ esac
     tui.send("\x1b[B\x1b[B\r");
     tui.wait_for("kitty - \"./My Photos/cat.jpg\"");
     search(&mut tui, "\r", &expected);
+    // `~/` is the home folder, as in a shell.
+    tui.send("\x15~/My");
+    tui.wait_for("~/My Photos/");
+    tui.wait_for(" My Photos/ ");
     tui.quit();
   }
 
