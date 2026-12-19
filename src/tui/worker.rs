@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
+use super::query;
 use crate::db::{Db, ImageCursor};
 use crate::model::{Model, is_text_query};
 use crate::search::{Query, Search, SearchError};
@@ -123,11 +124,13 @@ fn handle(
   let search =
     Search { db: &context.db, model: &context.model, filter: &context.filter, directory: &context.directory };
   match request {
-    Request::Search(query) => {
-      if !is_text_query(query) {
+    Request::Search(text) => {
+      let terms = query::parse(text);
+      if !std::iter::once(&terms.main).chain(&terms.add).chain(&terms.subtract).all(|term| is_text_query(term)) {
         return Err(SearchError::Other(anyhow::anyhow!("interactive mode supports text queries only")));
       }
-      let results = search.search(&Query { query, add: &[], subtract: &[] }, MAX_SEARCH_RESULTS, Some(cancel))?;
+      let query = Query { query: &terms.main, add: &terms.add, subtract: &terms.subtract };
+      let results = search.search(&query, MAX_SEARCH_RESULTS, Some(cancel))?;
       Ok((
         results.into_iter().map(|result| TuiResult { filepath: result.filepath, score: Some(result.score) }).collect(),
         None,
@@ -201,7 +204,7 @@ mod tests {
 
   #[test]
   fn rejects_image_queries() {
-    for query in ["./cat.jpg", "2:./cat.jpg", "https://example.com/cat.jpg"] {
+    for query in ["./cat.jpg", "2:./cat.jpg", "https://example.com/cat.jpg", "cat + ./dog.jpg", "- ./dog.jpg"] {
       let responses = answers(&context(1), vec![(1, Request::Search(query.into()), false)]);
       assert_eq!(responses[0].outcome, Err("interactive mode supports text queries only".into()), "{query}");
       assert_eq!((responses[0].generation, &responses[0].request), (1, &Request::Search(query.into())));
