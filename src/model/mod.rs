@@ -6,6 +6,7 @@ pub mod tokenizer;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
@@ -328,7 +329,9 @@ pub fn is_file_path(query: &str) -> bool {
 pub fn query_file(query: &str) -> Cow<'_, str> {
   let path = query.strip_prefix("file://").unwrap_or(query);
   let rest = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\").filter(|_| cfg!(windows)));
-  match (rest, std::env::home_dir()) {
+  // In the Snap package, `HOME` is the package's own folder.
+  let home = std::env::var_os("SNAP_REAL_HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
+  match (rest, home.or_else(std::env::home_dir)) {
     (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned().into(),
     _ => path.into(),
   }
