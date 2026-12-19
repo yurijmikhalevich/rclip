@@ -363,22 +363,26 @@ fn combine_text_query_with_image_query() {
 #[test]
 fn image_queries_accept_paths_from_the_parent_and_home_folders() {
   let run = Run::new();
-  let search = |query: &str| {
+  let search_with = |query: &str, home: &str, snap_home: &Path| {
     let output = rclip()
       .args([query, "+", "bee"])
       .current_dir(images())
       .env("RCLIP_DATADIR", &run.datadir)
-      .env("HOME", test_images())
-      .env("USERPROFILE", test_images())
+      .env("HOME", home)
+      .env("USERPROFILE", home)
+      .env("SNAP_REAL_HOME", snap_home)
       .output()
       .expect("rclip runs");
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     String::from_utf8(output.stdout).unwrap()
   };
+  let search = |query: &str| search_with(query, test_images().to_str().unwrap(), Path::new(""));
   let absolute = search(images().join("cat.jpg").to_str().unwrap());
   assert!(absolute.contains("cat.jpg"), "{absolute}");
   assert_eq!(search("../formats/cat.jpg"), absolute);
   assert_eq!(search("~/formats/cat.jpg"), absolute);
+  // In the Snap package, `HOME` is the package's own folder.
+  assert_eq!(search_with("~/formats/cat.jpg", "/nonexistent", &test_images()), absolute);
   if cfg!(windows) {
     assert_eq!(search("..\\formats\\cat.jpg"), absolute);
     assert_eq!(search("~\\formats\\cat.jpg"), absolute);
