@@ -655,8 +655,11 @@ impl App {
     if self.input.text.chars().last() != term.text.chars().last() {
       return None;
     }
-    let rest = self.tab_completion()?.strip_prefix(&self.completion_target()?)?.to_string();
-    (!rest.is_empty()).then_some(rest)
+    // Completions match ignoring case, so the rest follows what is typed even if its case differs.
+    let (completion, target) = (self.tab_completion()?, self.completion_target()?);
+    let typed = completion.get(..target.len()).filter(|typed| typed.to_lowercase() == target.to_lowercase())?;
+    let rest = &completion[typed.len()..];
+    (!rest.is_empty()).then(|| rest.to_string())
   }
 
   /// Replaces the path at the cursor with `path`, quoted if it has to be, and puts the cursor after it. A folder that
@@ -1263,6 +1266,14 @@ mod tests {
   fn shown(app: &App) -> Option<(Vec<&str>, Option<usize>)> {
     let completions = app.completions.as_ref()?;
     Some((completions.paths.iter().map(String::as_str).collect(), completions.selected))
+  }
+
+  #[test]
+  fn shows_the_rest_of_a_completion_whose_case_differs_from_what_is_typed() {
+    let (mut app, _) = browsing(2, 25);
+    let effects = type_text(&mut app, "./my");
+    list(&mut app, effects, &["My Photos/"]);
+    assert_eq!(app.ghost(), Some(" Photos/".into()));
   }
 
   #[test]
