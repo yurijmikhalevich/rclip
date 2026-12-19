@@ -48,12 +48,14 @@ struct Word {
   text: String,
   /// Whether any of it was quoted or escaped.
   quoted: bool,
+  /// Whether it starts with a quote, after which single quotes can quote more of it, as in `'cat'\''s.jpg'`.
+  starts_quoted: bool,
   span: Range<usize>,
 }
 
 /// Splits `text` into words as a shell does, so that pasted and dropped paths keep their spaces. Double quotes keep
-/// whitespace and signs in a word. So do single quotes, but only from the start of a word, as an apostrophe in text
-/// is no quote. Outside Windows, whose paths use it, a backslash escapes the character after it, as in a dropped
+/// whitespace and signs in a word. So do single quotes, but only in a word that starts with a quote, as an apostrophe
+/// in text is no quote. Outside Windows, whose paths use it, a backslash escapes the character after it, as in a dropped
 /// path. An unclosed quote runs to the end, as it does while it is typed.
 fn split_words(text: &str) -> Vec<Word> {
   let escapes = !cfg!(windows);
@@ -66,15 +68,18 @@ fn split_words(text: &str) -> Vec<Word> {
       words.extend(word.take());
       continue;
     }
-    let current = word.get_or_insert_with(|| Word { text: String::new(), quoted: false, span: index..index });
-    let fresh = current.span.is_empty();
+    let current =
+      word.get_or_insert_with(|| Word { text: String::new(), quoted: false, starts_quoted: false, span: index..index });
+    if current.span.is_empty() {
+      current.starts_quoted = c == '"' || c == '\'';
+    }
     let mut end = index + 1;
     let syntax = match (quote, c) {
       (None, '"') => {
         quote = Some('"');
         true
       }
-      (None, '\'') if fresh => {
+      (None, '\'') if current.starts_quoted => {
         quote = Some('\'');
         true
       }
@@ -168,6 +173,8 @@ mod tests {
   fn single_quotes_quote_only_from_the_start_of_a_word() {
     assert_eq!(parsed("a cat's toy - 'big + dog'"), terms("a cat's toy", &[], &["big + dog"]));
     assert_eq!(parsed("'/photos/My Photo.jpg' + x"), terms("/photos/My Photo.jpg", &["x"], &[]));
+    // Shells quote an apostrophe in a single-quoted name by closing the quotes around it.
+    assert_eq!(parsed(r#"'/p/cat'"'"'s.jpg' - cat's"#), terms("/p/cat's.jpg", &[], &["cat's"]));
   }
 
   #[cfg(not(windows))]
@@ -175,6 +182,7 @@ mod tests {
   fn a_backslash_escapes_the_next_character_as_in_dropped_paths() {
     assert_eq!(parsed(r"/photos/My\ Photo\ \(1\).jpg - \-"), terms("/photos/My Photo (1).jpg", &[], &["-"]));
     assert_eq!(parsed(r#""a \"b\" \c\\" \"#), terms(r#"a "b" \c\ \"#, &[], &[]));
+    assert_eq!(parsed(r"'/p/cat'\''s.jpg'"), terms("/p/cat's.jpg", &[], &[]));
   }
 
   #[cfg(windows)]
