@@ -661,6 +661,34 @@ esac
     tui.quit();
   }
 
+  #[test]
+  fn completes_paths_as_they_are_typed() {
+    let run = Run::new();
+    let directory = test_images(&["books.jpg", "black kitty.jpeg"]);
+    let photos = directory.path().join("My Photos");
+    std::fs::create_dir(&photos).unwrap();
+    for name in ["cat.jpg", "camera.jpg"] {
+      std::fs::rename(test_images(&[name]).path().join(name), photos.join(name)).unwrap();
+    }
+    std::fs::write(photos.join("cats.txt"), "").unwrap();
+    let expected = labels(&run, directory.path(), &["kitty", "-", "./My Photos/cat.jpg"]);
+    let mut tui = Tui::start(tui_command(&run, directory.path(), directory.path()), true);
+    // The folder is offered, and the rest of its name is shown after the query for Tab to complete.
+    tui.send("kitty - ./My");
+    tui.wait_for("kitty - ./My Photos/");
+    tui.wait_for(" My Photos/ ");
+    // Tab leaves the folder's quote open, so that the rest of the first image in it is shown after the quoted path.
+    tui.send("\tc");
+    tui.wait_for("kitty - \"./My Photos/camera.jpg ");
+    tui.wait_for(" camera.jpg ");
+    assert!(tui.screen().contains(" cat.jpg ") && !tui.screen().contains("cats.txt"));
+    // Down selects the second image, and Enter chooses it.
+    tui.send("\x1b[B\x1b[B\r");
+    tui.wait_for("kitty - \"./My Photos/cat.jpg\"");
+    search(&mut tui, "\r", &expected);
+    tui.quit();
+  }
+
   fn clipboard_png() -> Vec<u8> {
     if cfg!(target_os = "macos") {
       let output = Command::new("osascript").args(["-e", "the clipboard as «class PNGf»"]).output().unwrap();

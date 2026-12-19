@@ -5,9 +5,11 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use super::query;
+use super::complete;
+use super::query::{self, Term};
 use super::worker::{Request, Response, Skipped, TuiResult};
 use crate::db::ImageCursor;
+use crate::model::{is_file_path, split_multiplier};
 
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
 const NOTIFICATION_TIMEOUT: Duration = Duration::from_secs(5);
@@ -27,6 +29,8 @@ pub enum View {
 #[derive(Debug, PartialEq)]
 pub enum Effect {
   Request(u64, Request),
+  /// List a folder, for [`App::listed`].
+  List(String),
   CopyPath(String),
   CopyImage(String),
   Download(String),
@@ -160,6 +164,13 @@ impl Input {
   }
 }
 
+/// The paths that the path at the cursor completes to, shown under the search field while it is typed.
+#[derive(Debug, PartialEq)]
+pub struct Completions {
+  pub paths: Vec<String>,
+  pub selected: Option<usize>,
+}
+
 /// Grid geometry from the last frame.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GridGeometry {
@@ -183,6 +194,11 @@ pub struct App {
   pub ranked: bool,
   /// The terms that the last search left out, and why.
   pub skipped: Vec<(String, Skipped)>,
+  pub completions: Option<Completions>,
+  /// The folder of the path at the cursor and what it holds, which its completions come from as the path is typed.
+  listing: Option<(String, Vec<String>)>,
+  /// The folder being listed, which is not listed again until it is.
+  listing_folder: Option<String>,
   pub notifications: Vec<Notification>,
   /// The first visible line of the grid.
   pub scroll: usize,
@@ -216,6 +232,9 @@ impl App {
       status: None,
       ranked: false,
       skipped: Vec::new(),
+      completions: None,
+      listing: None,
+      listing_folder: None,
       notifications: Vec::new(),
       scroll: 0,
       reveal_selection: false,
@@ -422,8 +441,11 @@ impl App {
 
   pub fn hotkeys(&self) -> Vec<(String, &'static str)> {
     let search_focused = self.focus == Focus::Search;
-    let mut keys: Vec<(String, &'static str)> =
-      vec![if search_focused { ("Down".into(), "Browse") } else { ("/".into(), "Search") }];
+    let mut keys: Vec<(String, &'static str)> = match (search_focused, &self.completions) {
+      (true, Some(_)) => vec![("Up/Down".into(), "Select path"), ("Esc".into(), "Close")],
+      (true, None) => vec![("Down".into(), "Browse")],
+      (false, _) => vec![("/".into(), "Search")],
+    };
     if search_focused {
       keys.push(("^O".into(), if self.view == View::Detail { "Grid view" } else { "Detail view" }));
     } else if self.view == View::Detail {
@@ -508,14 +530,46 @@ impl App {
 
   /// Selects the query so that typing starts a new one, as text fields do when focused from the keyboard.
   fn focus_search(&mut self) {
+    self.completions = None;
     self.focus = Focus::Search;
     self.input.select_all();
   }
 
   fn on_search_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+    if let Some(completions) = &mut self.completions {
+      let last = completions.paths.len() - 1;
+      match (key.code, completions.selected) {
+        (KeyCode::Down, selected) => {
+          completions.selected = Some(selected.map_or(0, |index| (index + 1).min(last)));
+          return Vec::new();
+        }
+        (KeyCode::Up, Some(index)) => {
+          completions.selected = index.checked_sub(1);
+          return Vec::new();
+        }
+        (KeyCode::Enter, Some(index)) => {
+          let path = completions.paths.swap_remove(index);
+          return self.complete_to(&path);
+        }
+        (KeyCode::Esc, _) => {
+          self.completions = None;
+          return Vec::new();
+        }
+        _ => {}
+      }
+    }
     match key.code {
+      KeyCode::Tab => {
+        // Esc or Enter may have closed the completions.
+        let effects = if self.completions.is_none() { self.refresh_completions() } else { Vec::new() };
+        match self.tab_completion() {
+          Some(path) => self.complete_to(&path),
+          None => effects,
+        }
+      }
       KeyCode::Enter => {
         self.debounce = None;
+        self.completions = None;
         self.begin_search(self.input.query().to_string(), true)
       }
       KeyCode::Down | KeyCode::Esc => {
@@ -531,9 +585,100 @@ impl App {
         if self.input.edit(&key) == Some(true) {
           self.debounce = Some(Instant::now() + DEBOUNCE);
         }
-        Vec::new()
+        self.refresh_completions()
       }
     }
+  }
+
+  /// The term the cursor is in or at the end of.
+  fn term_at_cursor(&self) -> Option<Term> {
+    let cursor = self.input.cursor;
+    query::parse(&self.input.text).into_iter().find(|term| term.span.start <= cursor && cursor <= term.span.end)
+  }
+
+  /// The path the cursor is in, without its multiplier, to complete.
+  pub fn completion_target(&self) -> Option<String> {
+    let term = self.term_at_cursor()?;
+    let (_, path) = split_multiplier(&term.text);
+    (is_file_path(path) && !path.starts_with("file://")).then(|| path.to_string())
+  }
+
+  /// Keeps `names`, which [`Effect::List`] listed in `folder`, if the path at the cursor is still in it.
+  pub fn listed(&mut self, folder: String, names: Vec<String>) -> Vec<Effect> {
+    if self.listing_folder.as_ref() == Some(&folder) {
+      self.listing_folder = None;
+    }
+    if self.completion_target().as_deref().and_then(complete::split).is_none_or(|(current, _)| current != folder) {
+      return Vec::new();
+    }
+    self.listing = Some((folder, names));
+    self.refresh_completions()
+  }
+
+  /// Shows what the path at the cursor completes to, listing its folder if it has not been. Leaving the folder drops
+  /// its listing, so that coming back lists it again.
+  fn refresh_completions(&mut self) -> Vec<Effect> {
+    self.completions = None;
+    let target = self.completion_target();
+    let split = target.as_deref().and_then(complete::split);
+    if self.listing.as_ref().is_some_and(|(listed, _)| split.is_none_or(|(folder, _)| folder != listed)) {
+      self.listing = None;
+    }
+    let (Some(target), Some((folder, start))) = (target.as_deref(), split) else { return Vec::new() };
+    match &self.listing {
+      Some((listed, names)) if listed == folder => {
+        let paths: Vec<String> = complete::matching(names, start).map(|name| format!("{folder}{name}")).collect();
+        if !paths.is_empty() && paths != [target] {
+          self.completions = Some(Completions { paths, selected: None });
+        }
+        Vec::new()
+      }
+      _ if self.listing_folder.as_deref() == Some(folder) => Vec::new(),
+      _ => {
+        self.listing_folder = Some(folder.to_string());
+        vec![Effect::List(folder.to_string())]
+      }
+    }
+  }
+
+  /// The path that Tab completes the path at the cursor to: the selected completion, or the first one.
+  fn tab_completion(&self) -> Option<String> {
+    let completions = self.completions.as_ref()?;
+    Some(completions.paths[completions.selected.unwrap_or(0)].clone())
+  }
+
+  /// The rest of the path that Tab would complete the query's last path to, for the search field to show dimmed after
+  /// it. Tab also quotes the path if it has to be.
+  pub fn ghost(&self) -> Option<String> {
+    let term = self.term_at_cursor().filter(|term| term.span.end == self.input.len())?;
+    // After a closing quote, the rest wouldn't continue what is typed.
+    if self.input.text.chars().last() != term.text.chars().last() {
+      return None;
+    }
+    // Completions match ignoring case, so the rest follows what is typed even if its case differs.
+    let (completion, target) = (self.tab_completion()?, self.completion_target()?);
+    let typed = completion.get(..target.len()).filter(|typed| typed.to_lowercase() == target.to_lowercase())?;
+    let rest = &completion[typed.len()..];
+    (!rest.is_empty()).then(|| rest.to_string())
+  }
+
+  /// Replaces the path at the cursor with `path`, quoted if it has to be, and puts the cursor after it. A folder that
+  /// ends the query is left unclosed by its quote, as shells do, so that its path can still be typed and completed.
+  fn complete_to(&mut self, path: &str) -> Vec<Effect> {
+    let Some(term) = self.term_at_cursor() else { return Vec::new() };
+    let (_, target) = split_multiplier(&term.text);
+    let mut text = quote(&format!("{}{path}", &term.text[..term.text.len() - target.len()]));
+    let folder = complete::split(path).is_some_and(|(_, name)| name.is_empty());
+    if folder && term.span.end == self.input.len() && text.starts_with('"') {
+      text.pop();
+    }
+    let start = self.input.byte_index(term.span.start);
+    let end = self.input.byte_index(term.span.end);
+    self.input.text.replace_range(start..end, &text);
+    self.input.cursor = term.span.start + text.chars().count();
+    self.input.selected = false;
+    self.debounce = Some(Instant::now() + DEBOUNCE);
+    self.refresh_completions()
   }
 
   fn load_more_if_detail(&mut self) -> Vec<Effect> {
@@ -586,6 +731,7 @@ impl App {
       self.selected = index;
       self.focus = Focus::Results;
       self.show_selected_path = true;
+      self.completions = None;
     }
   }
 
@@ -598,6 +744,16 @@ impl App {
   pub fn copied_path(&mut self, filepath: &str) {
     self.notify(file_name(filepath), "Path copied", false);
   }
+}
+
+/// Quotes `term` as the search field reads it, if it has whitespace or characters the field would read differently.
+fn quote(term: &str) -> String {
+  let escapes = !cfg!(windows);
+  if !term.chars().any(|c| c.is_whitespace() || c == '"' || (escapes && c == '\\')) {
+    return term.to_string();
+  }
+  let escaped = if escapes { term.replace('\\', "\\\\").replace('"', "\\\"") } else { term.to_string() };
+  format!("\"{escaped}\"")
 }
 
 pub fn file_name(filepath: &str) -> &str {
@@ -687,10 +843,8 @@ mod tests {
     app.selected_result().map(|result| result.filepath.as_str())
   }
 
-  fn type_text(app: &mut App, text: &str) {
-    for c in text.chars() {
-      app.on_key(key(KeyCode::Char(c)));
-    }
+  fn type_text(app: &mut App, text: &str) -> Vec<Effect> {
+    text.chars().flat_map(|c| app.on_key(key(KeyCode::Char(c)))).collect()
   }
 
   fn cursor() -> Option<ImageCursor> {
@@ -1097,6 +1251,157 @@ mod tests {
     assert_eq!(app.hint().as_deref(), Some("Image not found"));
     app.on_key(key(KeyCode::Backspace));
     assert_eq!(app.hint(), None);
+  }
+
+  fn paths(paths: &[&str]) -> Vec<String> {
+    paths.iter().map(|path| path.to_string()).collect()
+  }
+
+  /// Answers the listing that `effects` asked for with `names`.
+  fn list(app: &mut App, effects: Vec<Effect>, names: &[&str]) -> Vec<Effect> {
+    let [Effect::List(folder)] = &effects[..] else { panic!("lists nothing: {effects:?}") };
+    app.listed(folder.clone(), paths(names))
+  }
+
+  fn shown(app: &App) -> Option<(Vec<&str>, Option<usize>)> {
+    let completions = app.completions.as_ref()?;
+    Some((completions.paths.iter().map(String::as_str).collect(), completions.selected))
+  }
+
+  #[test]
+  fn shows_the_rest_of_a_completion_whose_case_differs_from_what_is_typed() {
+    let (mut app, _) = browsing(2, 25);
+    let effects = type_text(&mut app, "./my");
+    list(&mut app, effects, &["My Photos/"]);
+    assert_eq!(app.ghost(), Some(" Photos/".into()));
+  }
+
+  #[test]
+  fn completes_paths_as_they_are_typed() {
+    let (mut app, _) = browsing(2, 25);
+    assert_eq!(type_text(&mut app, "kitty + 2:."), []);
+    let effects = type_text(&mut app, "/");
+    assert_eq!(effects, [Effect::List("./".into())]);
+    assert_eq!(list(&mut app, effects, &["cat.jpg", "cats/", "dog.png"]), []);
+    assert_eq!(shown(&app), Some((vec!["./cat.jpg", "./cats/", "./dog.png"], None)));
+    assert_eq!(app.hotkeys()[..2], [("Up/Down".into(), "Select path"), ("Esc".into(), "Close")]);
+    // Typing filters what the folder holds without listing it again, and the rest of the first path is shown dimmed.
+    assert_eq!(type_text(&mut app, "c"), []);
+    assert_eq!((shown(&app), app.ghost()), (Some((vec!["./cat.jpg", "./cats/"], None)), Some("at.jpg".into())));
+    let mut select = |code: KeyCode| {
+      assert_eq!(app.on_key(key(code)), [], "{code:?}");
+      (shown(&app).and_then(|(_, selected)| selected), app.ghost())
+    };
+    assert_eq!(select(KeyCode::Down), (Some(0), Some("at.jpg".into())));
+    assert_eq!(select(KeyCode::Down), (Some(1), Some("ats/".into())));
+    assert_eq!(select(KeyCode::Down), (Some(1), Some("ats/".into())));
+    assert_eq!(select(KeyCode::Up), (Some(0), Some("at.jpg".into())));
+    assert_eq!(select(KeyCode::Up), (None, Some("at.jpg".into())));
+    // Tab completes to the first path, or the selected one.
+    app.debounce = None;
+    assert_eq!(app.on_key(key(KeyCode::Tab)), []);
+    assert_eq!((app.input.text.as_str(), shown(&app), app.debounce.is_some()), ("kitty + 2:./cat.jpg", None, true));
+    for _ in 0..".jpg".len() {
+      app.on_key(key(KeyCode::Backspace));
+    }
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Down));
+    let listing = app.on_key(key(KeyCode::Enter));
+    assert_eq!(listing, [Effect::List("./cats/".into())]);
+    assert_eq!((app.input.text.as_str(), app.focus), ("kitty + 2:./cats/", Focus::Search));
+    // Text ends the completions, and a path in the middle of the query completes without being shown dimmed.
+    assert_eq!(type_text(&mut app, " - dog"), []);
+    let effects: Vec<Effect> = (0.." - dog".len()).flat_map(|_| app.on_key(key(KeyCode::Left))).collect();
+    assert_eq!(effects, [], "the folder is still being listed");
+    list(&mut app, listing, &["a.jpg", "b.jpg"]);
+    assert_eq!((shown(&app).map(|(paths, _)| paths.len()), app.ghost()), (Some(2), None));
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.input.text, "kitty + 2:./cats/a.jpg - dog");
+  }
+
+  #[test]
+  fn enter_searches_unless_a_completion_is_selected_and_esc_closes_them() {
+    let (mut app, _) = browsing(2, 25);
+    let effects = type_text(&mut app, "./");
+    list(&mut app, effects, &["cat.jpg", "dog.png"]);
+    let effects = app.on_key(key(KeyCode::Enter));
+    assert!(matches!(effects[..], [Effect::Request(_, Request::Search { submitted: true, .. })]), "{effects:?}");
+    assert_eq!(shown(&app), None);
+    type_text(&mut app, "c");
+    app.on_key(key(KeyCode::Backspace));
+    assert!(shown(&app).is_some());
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!((shown(&app), app.focus), (None, Focus::Search));
+    // Tab still completes.
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!((app.input.text.as_str(), shown(&app)), ("./cat.jpg", None));
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(app.focus, Focus::Results);
+  }
+
+  #[test]
+  fn lists_each_folder_once_and_drops_listings_of_folders_the_path_left() {
+    let (mut app, _) = browsing(2, 25);
+    let listing_here = type_text(&mut app, "./a");
+    let listing_a = type_text(&mut app, "/");
+    assert_eq!(listing_a, [Effect::List("./a/".into())]);
+    assert_eq!(list(&mut app, listing_here, &["a/", "b.jpg"]), []);
+    assert_eq!(shown(&app), None);
+    // While a folder is being listed, typing in it doesn't list it again.
+    assert_eq!(type_text(&mut app, "x"), []);
+    list(&mut app, listing_a, &["x.jpg", "xs/"]);
+    assert_eq!(shown(&app), Some((vec!["./a/x.jpg", "./a/xs/"], None)));
+    // Only the latest folder is kept.
+    app.on_key(key(KeyCode::Backspace));
+    let effects = app.on_key(key(KeyCode::Backspace));
+    assert_eq!(effects, [Effect::List("./".into())]);
+    list(&mut app, effects, &["a/"]);
+    // Leaving the path drops its folder's listing too, so that coming back lists it again.
+    app.on_key(ctrl('u'));
+    assert_eq!(type_text(&mut app, "./"), [Effect::List("./".into())]);
+  }
+
+  #[test]
+  fn completed_paths_are_quoted_when_they_need_to_be() {
+    let (mut app, _) = browsing(2, 25);
+    let effects = type_text(&mut app, "cat - ./My");
+    list(&mut app, effects, &["My Photos/"]);
+    assert_eq!(app.ghost().as_deref(), Some(" Photos/"));
+    // A folder that ends the query is left in an open quote, so that its rest is still shown and completed.
+    let effects = app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.input.text, "cat - \"./My Photos/");
+    assert_eq!(effects, [Effect::List("./My Photos/".into())]);
+    list(&mut app, effects, &["Cats/", "dog.jpg"]);
+    assert_eq!(app.ghost().as_deref(), Some("Cats/"));
+    let effects = type_text(&mut app, "d");
+    assert_eq!((effects, app.ghost().as_deref()), (vec![], Some("og.jpg")));
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.input.text, "cat - \"./My Photos/dog.jpg\"");
+    // After a closing quote, the rest of the path isn't shown.
+    app.on_key(key(KeyCode::Backspace));
+    app.on_key(key(KeyCode::Backspace));
+    assert_eq!((app.input.text.as_str(), app.ghost().as_deref()), ("cat - \"./My Photos/dog.jp", Some("g")));
+    type_text(&mut app, "\"");
+    assert_eq!(app.ghost(), None);
+    // A folder followed by more of the query is closed.
+    app.on_key(ctrl('u'));
+    let effects = type_text(&mut app, "./My - dog");
+    for _ in 0.." - dog".len() {
+      app.on_key(key(KeyCode::Left));
+    }
+    list(&mut app, effects, &["My Photos/"]);
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.input.text, "\"./My Photos/\" - dog");
+    // Windows doesn't allow quotes in names.
+    if !cfg!(windows) {
+      app.on_key(ctrl('e'));
+      let mut effects = type_text(&mut app, " + ./My Photos/");
+      assert_eq!(effects.remove(0), Effect::List("./".into()));
+      list(&mut app, effects, &["a \"b\".jpg"]);
+      app.on_key(key(KeyCode::Tab));
+      assert_eq!(app.input.text, "\"./My Photos/\" - dog + \"./My Photos/a \\\"b\\\".jpg\"");
+      assert_eq!(query::parse(&app.input.text)[2].text, "./My Photos/a \"b\".jpg");
+    }
   }
 
   #[test]

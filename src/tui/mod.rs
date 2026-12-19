@@ -1,4 +1,5 @@
 mod app;
+mod complete;
 mod images;
 mod query;
 mod transfer;
@@ -36,6 +37,8 @@ enum Event {
   Terminal(TerminalEvent),
   Search(Response),
   Image(ImageKey, Result<Prepared, String>),
+  /// What a folder holds, to complete paths in it.
+  Listed(String, Vec<String>),
 }
 
 pub fn run(db: Db, model: Model, filter: PathFilter, directory: String, top_k: usize) -> Result<()> {
@@ -43,11 +46,12 @@ pub fn run(db: Db, model: Model, filter: PathFilter, directory: String, top_k: u
   let mut worker =
     Worker::spawn(worker::Context { db, model, filter, directory: directory.clone() }, events.clone(), Event::Search);
   let mut images = Images::new(events.clone(), Event::Image);
-  let input = InputReader::spawn(events);
+  let input = InputReader::spawn(events.clone());
 
   let mut screen = Screen::enter()?;
+  let channel = (events, events_rx);
   let result =
-    event_loop(&mut screen, &input, &events_rx, &mut worker, &mut images, display_directory(&directory), top_k);
+    event_loop(&mut screen, &input, &channel, &mut worker, &mut images, display_directory(&directory), top_k);
   images.clear(&mut std::io::stdout()).ok();
   screen.leave();
   input.stop();
@@ -69,6 +73,8 @@ struct Session<'a> {
   input: &'a InputReader,
   worker: &'a mut Worker,
   images: &'a mut Images,
+  /// For the folders listed in the background.
+  events: Sender<Event>,
   app: App,
   hits: ui::HitMap,
   last_click: Option<(Instant, Click)>,
@@ -84,7 +90,7 @@ enum Click {
 fn event_loop(
   screen: &mut Screen,
   input: &InputReader,
-  events: &Receiver<Event>,
+  (sender, events): &(Sender<Event>, Receiver<Event>),
   worker: &mut Worker,
   images: &mut Images,
   directory: String,
@@ -96,6 +102,7 @@ fn event_loop(
     input,
     worker,
     images,
+    events: sender.clone(),
     app,
     hits: ui::HitMap::default(),
     last_click: None,
@@ -148,6 +155,7 @@ impl Session<'_> {
   fn handle(&mut self, event: Event) -> Vec<Effect> {
     match event {
       Event::Search(response) => self.app.on_response(response),
+      Event::Listed(folder, names) => self.app.listed(folder, names),
       Event::Image(key, result) => {
         self.images.loaded(key, result);
         Vec::new()
@@ -172,6 +180,9 @@ impl Session<'_> {
         Vec::new()
       }
       MouseEventKind::Down(MouseButton::Left) => {
+        if inside(self.hits.completions) {
+          return Vec::new();
+        }
         if inside(self.hits.input) {
           // A click places the cursor rather than selecting the query.
           self.app.focus = app::Focus::Search;
@@ -208,6 +219,14 @@ impl Session<'_> {
       match effect {
         Effect::Quit => return Ok(true),
         Effect::Request(generation, request) => self.worker.request(generation, request),
+        Effect::List(folder) => {
+          // Listing a folder on a slow network share must not freeze the interface.
+          let events = self.events.clone();
+          std::thread::spawn(move || {
+            let names = complete::list(&folder);
+            events.send(Event::Listed(folder, names)).ok();
+          });
+        }
         Effect::CopyPath(filepath) => {
           let mut stdout = std::io::stdout();
           stdout.write_all(transfer::osc52_copy(&filepath).as_bytes())?;

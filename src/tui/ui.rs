@@ -9,8 +9,8 @@ use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, Focus, View, file_name};
 use super::images::{Fit, ImageKey, ImageState, Images, Variant};
-use super::query;
 use super::worker::Skipped;
+use super::{complete, query};
 use crate::kitty;
 use crate::model::is_text_query;
 
@@ -23,6 +23,8 @@ const FILMSTRIP_SLOT_WIDTH: u16 = 16;
 
 const ACCENT: Color = Color::Blue;
 const BLURRED: Color = Color::DarkGray;
+/// The path completions' widest, borders included.
+const COMPLETIONS_MAX_WIDTH: u16 = 40;
 
 fn muted() -> Style {
   Style::default().add_modifier(Modifier::DIM)
@@ -36,6 +38,8 @@ pub struct HitMap {
   pub cards: Vec<(Rect, usize)>,
   pub detail_image: Rect,
   pub filmstrip: Vec<(Rect, isize)>,
+  /// The completions shown over the results, which clicks do not reach through.
+  pub completions: Rect,
   /// The grid's full height in lines, for scrolling.
   pub grid_lines: usize,
 }
@@ -58,12 +62,18 @@ pub fn draw(frame: &mut Frame<'_>, app: &mut App, context: &mut Context<'_>) -> 
   let hotkeys = Rect::new(area.x + 1, main.bottom() + 1, area.width - 2, 1);
 
   hits.input = input;
-  draw_input(frame, app, input);
+  let term_x = draw_input(frame, app, input);
   match app.view {
     View::Grid => draw_grid(frame.buffer_mut(), app, context, main, &mut hits),
     View::Detail => draw_detail(frame.buffer_mut(), app, context, main, &mut hits),
   }
   draw_footer(frame.buffer_mut(), app, path_line, hotkeys);
+  hits.completions = draw_completions(
+    frame.buffer_mut(),
+    app,
+    Rect::new(input.x, input.bottom() - 1, input.width, main.height + 1),
+    term_x,
+  );
   draw_notifications(frame.buffer_mut(), app, Rect::new(area.x, area.y, area.width, main.bottom()));
   hits
 }
@@ -76,7 +86,8 @@ fn border(focused: bool) -> (BorderType, Style) {
   }
 }
 
-fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) {
+/// Returns where the term at the cursor starts on the screen, or the field's text if it starts before what is shown.
+fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) -> u16 {
   let focused = app.focus == Focus::Search;
   let (border_type, border_style) = border(focused);
   let order = if app.ranked { "Search results · Most similar first" } else { "All images · Recently modified first" };
@@ -129,11 +140,65 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) {
         _ => spans.push(Span::styled(c.to_string(), char_style)),
       }
     }
+    if let Some(ghost) = app.ghost().filter(|_| focused && !app.input.selected) {
+      spans.push(Span::styled(ghost, muted()));
+    }
     Paragraph::new(Line::from(spans)).style(style).render(inner, frame.buffer_mut());
   }
   if focused {
     frame.set_cursor_position((inner.x + column as u16, inner.y));
   }
+  let term_start = query::parse(&app.input.text)
+    .into_iter()
+    .find(|term| term.span.start <= app.input.cursor && app.input.cursor <= term.span.end)
+    .map_or(start, |term| term.span.start.max(start));
+  let shown_before: String = chars[start..term_start.max(start)].iter().collect();
+  inner.x + u16::try_from(shown_before.width()).unwrap_or(u16::MAX).min(inner.width)
+}
+
+/// Shows the paths that the search field's path completes to by their names, keeping the selected one in view, in
+/// `area`, which starts at the field's bottom border, so that their top border joins it. They start at `x`, or as far
+/// left of it as they need to fit. Returns where they were drawn.
+fn draw_completions(buffer: &mut Buffer, app: &App, area: Rect, x: u16) -> Rect {
+  let Some(completions) = app.completions.as_ref().filter(|_| app.focus == Focus::Search) else {
+    return Rect::default();
+  };
+  // Between the field's border and their own bottom border, as many as fit, up to eight.
+  let rows = usize::from(area.height.saturating_sub(2)).min(8);
+  if rows == 0 {
+    return Rect::default();
+  }
+  let names: Vec<&str> = completions
+    .paths
+    .iter()
+    .map(|path| {
+      let (folder, _) = complete::split(path.trim_end_matches(complete::SEPARATORS)).unwrap_or_default();
+      &path[folder.len()..]
+    })
+    .collect();
+  let first = completions.selected.map_or(0, |selected| (selected + 1).saturating_sub(rows));
+  // Long names are cut in the middle, keeping the end that tells similar ones apart.
+  let name_width = usize::from(COMPLETIONS_MAX_WIDTH.min(area.width).saturating_sub(4));
+  let shown: Vec<String> =
+    names[first..names.len().min(first + rows)].iter().map(|name| ellipsize_middle(name, name_width)).collect();
+  let width = u16::try_from(shown.iter().map(|name| name.width()).max().unwrap_or(0) + 4).unwrap_or(u16::MAX);
+  let dropdown = Rect::new(x.min(area.right() - width), area.y, width, shown.len() as u16 + 2);
+  Clear.render(dropdown, buffer);
+  let (border_type, border_style) = border(true);
+  let lines = shown.iter().enumerate().map(|(index, name)| {
+    let selected = completions.selected == Some(first + index);
+    Line::styled(format!(" {name} "), if selected { Style::default().reversed() } else { Style::default() })
+  });
+  Paragraph::new(lines.collect::<Vec<_>>())
+    .block(Block::default().borders(Borders::ALL).border_type(border_type).border_style(border_style))
+    .render(dropdown, buffer);
+  // Their sides branch off the field's border, or continue its sides where they meet them.
+  let (left, right) = (dropdown.x, dropdown.right() - 1);
+  buffer[(left, dropdown.y)].set_symbol(if left == area.x { "┣" } else { "┳" });
+  buffer[(right, dropdown.y)].set_symbol(if right == area.right() - 1 { "┫" } else { "┳" });
+  let track = Rect::new(right, dropdown.y + 1, 1, shown.len() as u16);
+  draw_scrollbar(buffer, track, first, names.len(), shown.len());
+  dropdown
 }
 
 /// Underlines the paths and URLs in the query, in red those that the search left out, and dimmed a URL that it
@@ -169,6 +234,25 @@ fn ellipsize(text: &str, width: usize) -> String {
   }
   shortened.push('…');
   shortened
+}
+
+/// Shortens `text` to `width` terminal columns by replacing its middle with `…`, if it had to be cut.
+fn ellipsize_middle(text: &str, width: usize) -> String {
+  if text.width() <= width {
+    return text.to_string();
+  }
+  let mut tail = Vec::new();
+  let mut used = 0;
+  for grapheme in text.graphemes(true).rev() {
+    used += grapheme.width();
+    if used > width.saturating_sub(1) / 2 {
+      break;
+    }
+    tail.push(grapheme);
+  }
+  tail.reverse();
+  let tail = tail.concat();
+  ellipsize(text, width - tail.width()) + &tail
 }
 
 /// Column widths of a grid that fits as many columns of at least the minimum width as possible.
@@ -658,6 +742,88 @@ mod tests {
   }
 
   #[test]
+  fn shows_completions_by_name_under_the_term_they_complete() {
+    // Types `text` and lists the folder of its last path as `names`.
+    fn type_path(screen: &mut Screen, text: &str, names: &[&str]) {
+      for c in text.chars() {
+        screen.press(KeyCode::Char(c));
+      }
+      let target = screen.app.completion_target().unwrap();
+      let (folder, _) = crate::tui::complete::split(&target).unwrap();
+      screen.app.listed(folder.into(), names.iter().map(|name| name.to_string()).collect());
+    }
+    let mut screen = Screen::showing("", &paths(3), (100, 40));
+    type_path(&mut screen, "cat + ./photos/c", &["cat.jpg", "cats/", "cow.png"]);
+    screen.press(KeyCode::Down);
+    screen.press(KeyCode::Down);
+    let lines = screen.draw();
+    // The rest of the selected path follows the query, dimmed.
+    assert!(lines[2].contains("cat + ./photos/cats/"), "{}", lines[2]);
+    let buffer = screen.terminal.backend().buffer();
+    let ghost = (2 + "cat + ./photos/c".len()) as u16;
+    assert!(buffer[(ghost, 2)].modifier.contains(Modifier::DIM));
+    assert!(!buffer[(ghost - 1, 2)].modifier.contains(Modifier::DIM));
+    // The dropdown hangs from the search field's bottom border, at the term being completed.
+    let column = 2 + "cat + ".len();
+    let row = |index: usize| lines[3 + index].chars().skip(column).take(11).collect::<String>();
+    assert_eq!(
+      [row(0), row(1), row(2), row(3), row(4)],
+      ["┳━━━━━━━━━┳", "┃ cat.jpg ┃", "┃ cats/   ┃", "┃ cow.png ┃", "┗━━━━━━━━━┛"]
+    );
+    // They cover the field's bottom title without moving it.
+    assert!(lines[3].starts_with(" ┗ ~/p ·┳━━━━━━━━━┳subfolders "), "{}", lines[3]);
+    let buffer = screen.terminal.backend().buffer();
+    let reversed = |row: usize| buffer[(column as u16 + 2, 3 + row as u16)].modifier.contains(Modifier::REVERSED);
+    assert_eq!((reversed(1), reversed(2), reversed(3)), (false, true, false));
+    assert_eq!(screen.hits.completions, Rect::new(column as u16, 3, 11, 5));
+    // Near the right edge, they move left to fit.
+    let mut narrow = Screen::showing("", &paths(3), (40, 40));
+    type_path(&mut narrow, "a long query to the right edge + ./c/", &["a-long-name.jpg", "b.jpg"]);
+    let lines = narrow.draw();
+    // Where their side meets the field's, it continues it.
+    assert!(lines[3].trim_end().ends_with("┳━━━━━━━━━━━━━━━━━┫"), "{}", lines[3]);
+    // The grid's scrollbar is right of the field, in the last column.
+    assert!(lines[4].strip_suffix('┃').is_some_and(|row| row.ends_with("┃ a-long-name.jpg ┃")), "{}", lines[4]);
+
+    // In a short terminal, fewer of them are shown, keeping the selected one in view.
+    let mut short = Screen::showing("", &paths(3), (100, 12));
+    let names: Vec<String> = (0..9).map(|index| format!("c{index}.jpg")).collect();
+    type_path(&mut short, "./c", &names.iter().map(String::as_str).collect::<Vec<_>>());
+    for _ in 0..6 {
+      short.press(KeyCode::Down);
+    }
+    let lines = short.draw();
+    let shown: Vec<&str> = lines[4..10]
+      .iter()
+      .filter_map(|line| line.split_whitespace().find(|word| word.starts_with("c") && word.ends_with(".jpg")))
+      .collect();
+    assert_eq!(shown, ["c1.jpg", "c2.jpg", "c3.jpg", "c4.jpg", "c5.jpg"], "{}", lines.join("\n"));
+    // Their right border shows where the shown ones are among all of them.
+    let border = lines[4].chars().position(|c| c == 'c').unwrap() + "c1.jpg ".len();
+    let scrollbar: String = lines[4..9].iter().map(|line| line.chars().nth(border).unwrap()).collect();
+    assert_eq!(scrollbar, "┃┃│││", "{}", lines.join("\n"));
+
+    // A backslash is part of a name, except on Windows.
+    let mut backslash = Screen::showing("", &paths(3), (100, 40));
+    type_path(&mut backslash, "./a", &["a\\cat.jpg"]);
+    assert_eq!(backslash.draw()[4].contains(" a\\cat.jpg "), cfg!(not(windows)));
+
+    // Long names are cut in the middle to keep them narrow.
+    let mut long = Screen::showing("", &paths(3), (100, 40));
+    let name = format!("{}-edited.jpg", "a".repeat(50));
+    type_path(&mut long, "./a", &[&name, "b.jpg"]);
+    long.draw();
+    assert_eq!(long.hits.completions.width, COMPLETIONS_MAX_WIDTH);
+    assert!(long.draw()[4].contains(&format!(" {}…{}-edited.jpg ", "a".repeat(18), "a".repeat(6))));
+
+    // Leaving the search field closes them.
+    screen.press(KeyCode::Esc);
+    screen.press(KeyCode::Esc);
+    assert!(!screen.draw().join("\n").contains("cow.png"));
+    assert_eq!(screen.app.focus, Focus::Results);
+  }
+
+  #[test]
   fn shows_notifications_with_their_titles() {
     let mut screen = Screen::showing("", &paths(1), (100, 40));
     screen.app.notify("cat.jpg", "Path copied", false);
@@ -851,6 +1017,8 @@ mod tests {
   fn ellipsizes_long_text() {
     assert_eq!(ellipsize("abcdef", 4), "abc…");
     assert_eq!(ellipsize("abc", 4), "abc");
+    assert_eq!(ellipsize_middle("IMG_1234_edited.jpg", 11), "IMG_1…d.jpg");
+    assert_eq!(ellipsize_middle("abc", 4), "abc");
     // Wide characters take two columns each.
     assert_eq!(ellipsize("猫猫猫", 4), "猫…");
     assert_eq!(ellipsize("猫猫", 4), "猫猫");
@@ -866,7 +1034,11 @@ mod tests {
     let mut cursor_after = |text: &str| {
       app.input.text = text.into();
       app.input.cursor = text.chars().count();
-      terminal.draw(|frame| draw_input(frame, &app, frame.area())).unwrap();
+      terminal
+        .draw(|frame| {
+          draw_input(frame, &app, frame.area());
+        })
+        .unwrap();
       (terminal.get_cursor_position().unwrap().x, terminal.backend().buffer()[(1, 1)].symbol().to_string())
     };
     assert_eq!(cursor_after("猫"), (3, "猫".into()));
