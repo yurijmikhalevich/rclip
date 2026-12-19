@@ -700,6 +700,7 @@ mod tests {
       screen.press(KeyCode::Char(c));
     }
     let completions = ["./photos/cat.jpg", "./photos/cats/", "./photos/cow.png"].map(String::from);
+    screen.press(KeyCode::Tab);
     screen.app.complete(completions.to_vec());
     screen.press(KeyCode::Tab);
     screen.press(KeyCode::Tab);
