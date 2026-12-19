@@ -20,11 +20,16 @@ use macos::list_dir;
 
 /// Gitignore patterns of what rclip skips unless a `!` pattern re-includes it. Hidden files are mostly OS metadata.
 /// Recycle bins, NAS snapshots, and Nextcloud's previews hold copies of photos, which would show up as duplicate
-/// results, and photo libraries, whose originals are browsed in their apps, are full of such previews.
+/// results, and photo libraries, whose originals are browsed in their apps, are full of such previews. Installed
+/// JavaScript and Python packages hold their own icons and sample images, and Python's caches hold no images.
 pub const DEFAULT_EXCLUDES: &[&str] = &[
   ".*",
   "@eaDir/",
   "node_modules/",
+  "bower_components/",
+  "site-packages/",
+  "dist-packages/",
+  "__pycache__/",
   "System Volume Information/",
   "$RECYCLE.BIN/",
   "\\#recycle/",
@@ -490,6 +495,10 @@ mod tests {
       ".b.jpg",
       ".hidden/c.jpg",
       "node_modules/d.jpg",
+      "web/bower_components/jquery-ui/images/q.png",
+      "venv/lib/python3.13/site-packages/matplotlib/mpl-data/sample_data/r.png",
+      "usr/lib/python3/dist-packages/s.png",
+      "scripts/__pycache__/t.jpg",
       "x/@eaDir/e.jpg",
       "x/f.png",
       "System Volume Information/g.jpg",
