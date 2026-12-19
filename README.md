@@ -252,7 +252,7 @@ rclip --interactive
 
 <img alt="rclip interactive UI recording: launching with rclip -i, searching for &quot;a cat sleeping&quot; and then &quot;celebration&quot;, and browsing results in the grid and detail views, and downloading one, with each key press shown" src="https://raw.githubusercontent.com/yurijmikhalevich/rclip/main/resources/rclip-tui-demo.webp" />
 
-**The UI requires Kitty graphics with Unicode-placeholder support.** With an empty query it browses recently modified images, loading more as you scroll. It supports text queries, combined with `+` and `-` as on the command line (e.g. `kitty + snow - 2:fence`), and shows up to the 1,000 best matches; use the CLI for image queries.
+**The UI requires Kitty graphics with Unicode-placeholder support.** With an empty query it browses recently modified images, loading more as you scroll. It takes queries as the command line does, e.g. `./beach.jpg + sunset - 2:people`, without quoting multi-word text, and shows up to the 1,000 best matches. Paths and URLs are underlined: in red if the search left them out because it can't read them, and dimmed for a URL until Enter downloads its image.
 
 <details>
   <summary>Keyboard shortcuts and details</summary>
@@ -284,7 +284,7 @@ Run `rclip --help` (`-h`) to see this list in your terminal.
 | `--add`, `-a`, `+` `QUERY` | A query to add to the main query. Can be used multiple times. |
 | `--subtract`, `--sub`, `-s`, `-` `QUERY` | A query to subtract from the main query. Can be used multiple times. |
 | `--top`, `-t` `N` | Number of top results to display, or search results to load per batch with `--interactive`. Default: `10`, or `100` with `--interactive`; interactive maximum: `100`. |
-| `--interactive`, `-i` | Open the interactive terminal UI and enter text queries there. Does not accept a positional query or `--add`/`--subtract`. |
+| `--interactive`, `-i` | Open the interactive terminal UI and enter queries there. Does not accept a positional query or `--add`/`--subtract`. |
 | `--force-interactive` | Force interactive mode even if the terminal is not recognized as supporting Kitty graphics with Unicode placeholders. |
 | `--preview`, `-p` | Preview results in the terminal using Kitty graphics (e.g. Kitty, Ghostty, latest iTerm2, Konsole). |
 | `--force-preview` | Force image previews even if the terminal is not recognized as supporting Kitty graphics. |

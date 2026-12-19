@@ -9,7 +9,10 @@ use unicode_width::UnicodeWidthStr;
 
 use super::app::{App, Focus, View, file_name};
 use super::images::{Fit, ImageKey, ImageState, Images, Variant};
+use super::query;
+use super::worker::Skipped;
 use crate::kitty;
+use crate::model::is_text_query;
 
 const CARD_MIN_WIDTH: u16 = 24;
 const CARD_HEIGHT: u16 = 16;
@@ -82,15 +85,17 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) {
     Line::styled(format!(" {} ", ellipsize(text, width.saturating_sub(4))), Style::default().fg(Color::Reset))
   };
   let width = usize::from(area.width);
-  let status_width = app.status.map_or(0, |status| status.chars().count() + 2);
+  let status = app.status.map(String::from).into_iter().chain(app.hint()).collect::<Vec<_>>().join(" · ");
+  let status = (!status.is_empty()).then_some(status);
+  let status_width = status.as_ref().map_or(0, |status| status.width().min(width / 2) + 2);
   let mut block = Block::default()
     .borders(Borders::ALL)
     .border_type(border_type)
     .border_style(border_style)
     .title_top(title(order, width.saturating_sub(status_width)).right_aligned())
     .title_bottom(title(&format!("{} · Including subfolders", app.directory), width));
-  if let Some(status) = app.status {
-    block = block.title_top(title(status, width));
+  if let Some(status) = &status {
+    block = block.title_top(title(status, width / 2 + 4));
   }
   let inner = block.inner(area);
   block.render(area, frame.buffer_mut());
@@ -112,10 +117,36 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) {
     Paragraph::new("Search images…").style(muted()).render(inner, frame.buffer_mut());
   } else {
     let style = if focused && app.input.selected { Style::default().reversed() } else { Style::default() };
-    Paragraph::new(chars[start..].iter().collect::<String>()).style(style).render(inner, frame.buffer_mut());
+    let mut styles = vec![Style::default(); chars.len()];
+    for term in query::parse(&app.input.text) {
+      let term_style = term_style(app, &term.text);
+      styles[term.span].fill(term_style);
+    }
+    let mut spans: Vec<Span> = Vec::new();
+    for (&c, &char_style) in chars[start..].iter().zip(&styles[start..]) {
+      match spans.last_mut() {
+        Some(span) if span.style == char_style => span.content.to_mut().push(c),
+        _ => spans.push(Span::styled(c.to_string(), char_style)),
+      }
+    }
+    Paragraph::new(Line::from(spans)).style(style).render(inner, frame.buffer_mut());
   }
   if focused {
     frame.set_cursor_position((inner.x + column as u16, inner.y));
+  }
+}
+
+/// Underlines the paths and URLs in the query, in red those that the search left out, and dimmed a URL that it
+/// downloads once the query is submitted.
+fn term_style(app: &App, term: &str) -> Style {
+  if is_text_query(term) {
+    return Style::default();
+  }
+  let style = Style::default().underlined();
+  match app.skipped.iter().find(|(skipped, _)| skipped == term).map(|(_, reason)| reason) {
+    None => style,
+    Some(Skipped::NotDownloaded) => style.add_modifier(Modifier::DIM),
+    Some(Skipped::NotFound | Skipped::Failed(_)) => style.fg(Color::Red),
   }
 }
 
@@ -495,11 +526,12 @@ mod tests {
       for effect in effects {
         let Effect::Request(generation, request) = effect else { panic!("expected a request, got {effect:?}") };
         requests.push(request.clone());
-        let scored = matches!(request, Request::Search(_));
+        let scored = matches!(request, Request::Search { .. });
         let score = |index: usize| scored.then_some(0.9 - index as f64 / 10.0);
         let results =
           paths.iter().enumerate().map(|(index, path)| TuiResult { filepath: path.clone(), score: score(index) });
-        self.app.on_response(Response { generation, request, outcome: Ok((results.collect(), more.clone())) });
+        let outcome = Ok((results.collect(), more.clone()));
+        self.app.on_response(Response { generation, request, outcome, skipped: Vec::new() });
       }
       requests
     }
@@ -599,6 +631,30 @@ mod tests {
     assert!(screen.draw()[1].contains("Searching…"));
     screen.respond(effects, &[], None);
     assert!(screen.draw()[1].contains("No results"));
+  }
+
+  #[test]
+  fn underlines_images_in_the_query_and_hints_at_those_left_out() {
+    let (mut screen, _) = Screen::new((100, 40));
+    let query = "cat + ./a.jpg - ./b.jpg + https://x/c.jpg";
+    let effects = screen.search(query);
+    let Some(Effect::Request(generation, request)) = effects.into_iter().next() else { panic!("expected a request") };
+    let skipped = vec![("./b.jpg".into(), Skipped::NotFound), ("https://x/c.jpg".into(), Skipped::NotDownloaded)];
+    screen.app.on_response(Response { generation, request, outcome: Ok((Vec::new(), None)), skipped });
+    let lines = screen.draw();
+    assert!(lines[1].contains(" No results · Press Enter to search by the URL "), "{}", lines[1]);
+    let buffer = screen.terminal.backend().buffer();
+    let style_of = |term: &str| {
+      let column = query.find(term).unwrap() as u16 + 2;
+      let cell = &buffer[(column, 2)];
+      (cell.modifier, cell.fg)
+    };
+    assert_eq!(style_of("cat"), (Modifier::empty(), Color::Reset));
+    assert_eq!(style_of("./a.jpg"), (Modifier::UNDERLINED, Color::Reset));
+    assert_eq!(style_of("./b.jpg"), (Modifier::UNDERLINED, Color::Red));
+    assert_eq!(style_of("https"), (Modifier::UNDERLINED | Modifier::DIM, Color::Reset));
+    // The signs between the terms are not underlined.
+    assert_eq!(style_of("+ ./a"), (Modifier::empty(), Color::Reset));
   }
 
   #[test]
