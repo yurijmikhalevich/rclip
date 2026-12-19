@@ -536,18 +536,18 @@ esac
 
     // A double click selects the card and opens it in the detail view.
     tui.click(tui.position_of("dog.jpg"), 2);
-    tui.wait_for("Grid view");
+    tui.wait_for(" Esc  Grid ");
     tui.wait_for(&paths[1]);
     // The filmstrip's middle slot shows the selection; a click on the slot to its right moves there.
     tui.click((60 + 17, 33), 1);
     tui.wait_for(&paths[2]);
     // A double click on the image returns to the grid, where the search field takes the focus on a click.
     tui.click((60, 15), 2);
-    tui.wait_until("the grid", TIMEOUT, |tui| !tui.screen().contains("Grid view"));
+    tui.wait_until("the grid", TIMEOUT, |tui| !tui.screen().contains(" Esc  Grid "));
     tui.click((10, 2), 1);
     tui.wait_for(" Down ");
     tui.send(DOWN);
-    tui.wait_for("hjkl");
+    tui.wait_for(" o  Preview ");
     assert!(tui.screen().contains(&paths[2]));
     tui.quit();
   }

@@ -442,6 +442,8 @@ impl App {
     self.selected_result().is_some() && (self.view == View::Detail || self.focus == Focus::Results)
   }
 
+  /// The keys the footer shows, ending with the one that quits; those before it are the less needed the further
+  /// right they are. Moving through the results needs no hint: arrows are what everyone tries.
   pub fn hotkeys(&self) -> Vec<(String, &'static str)> {
     let search_focused = self.focus == Focus::Search;
     let mut keys: Vec<(String, &'static str)> = match (search_focused, &self.completions) {
@@ -449,19 +451,20 @@ impl App {
       (true, None) => vec![("Down".into(), "Browse")],
       (false, _) => vec![("/".into(), "Search")],
     };
-    if search_focused {
-      keys.push(("^O".into(), if self.view == View::Detail { "Grid view" } else { "Detail view" }));
+    let toggle = if search_focused {
+      "^O"
     } else if self.view == View::Detail {
-      keys.extend([("h/l/Arrows".into(), "Browse"), ("Esc".into(), "Grid view")]);
+      "Esc"
     } else {
-      keys.extend([("hjkl/Arrows".into(), "Move"), ("o".into(), "Detail view")]);
-    }
+      "o"
+    };
+    keys.push((toggle.into(), if self.view == View::Detail { "Grid" } else { "Preview" }));
     if self.can_act_on_selection() {
-      for (key, label) in [("y", "Copy"), ("p", "Copy path"), ("s", "Download")] {
-        keys.push((if search_focused { format!("^{}", key.to_uppercase()) } else { key.into() }, label));
-      }
       if !search_focused {
         keys.push(("+/-".into(), "More/less like this"));
+      }
+      for (key, label) in [("y", "Copy"), ("p", "Copy path"), ("s", "Download")] {
+        keys.push((if search_focused { format!("^{}", key.to_uppercase()) } else { key.into() }, label));
       }
     }
     keys.push(("^C".into(), "Quit"));

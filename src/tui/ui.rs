@@ -503,10 +503,17 @@ fn draw_footer(buffer: &mut Buffer, app: &App, path_line: Rect, hotkeys: Rect) {
       .render(path_line, buffer);
   }
   let highlight = Style::default().bg(BLURRED).fg(Color::White);
+  let mut keys = app.hotkeys();
+  let width =
+    |keys: &[(String, &str)]| keys.iter().map(|(key, label)| key.width() + label.width() + 5).sum::<usize>() - 2;
+  // Hints are dropped whole, rather than cut, keeping the one that quits.
+  while keys.len() > 1 && width(&keys) > usize::from(hotkeys.width) {
+    keys.remove(keys.len() - 2);
+  }
   let mut spans = Vec::new();
-  for (index, (key, label)) in app.hotkeys().into_iter().enumerate() {
+  for (index, (key, label)) in keys.into_iter().enumerate() {
     if index > 0 {
-      spans.push(Span::raw("   "));
+      spans.push(Span::raw("  "));
     }
     spans.push(Span::styled(format!(" {key} "), highlight));
     spans.push(Span::raw(format!(" {label}")));
@@ -821,6 +828,20 @@ mod tests {
     screen.press(KeyCode::Esc);
     assert!(!screen.draw().join("\n").contains("cow.png"));
     assert_eq!(screen.app.focus, Focus::Results);
+  }
+
+  #[test]
+  fn the_footer_drops_whole_hints_that_do_not_fit_keeping_quit() {
+    let footer = |width: u16| {
+      let mut screen = Screen::showing("", &paths(3), (width, 30));
+      screen.press(KeyCode::Down);
+      screen.draw().last().unwrap().trim().to_string()
+    };
+    let all = "/  Search   o  Preview   +/-  More/less like this   y  Copy   p  Copy path   s  Download   ^C  Quit";
+    assert_eq!(footer(102), all);
+    assert_eq!(footer(101), all.replace("s  Download   ", ""));
+    assert_eq!(footer(73), "/  Search   o  Preview   +/-  More/less like this   y  Copy   ^C  Quit");
+    assert_eq!(footer(12), "^C  Quit");
   }
 
   #[test]
