@@ -712,7 +712,7 @@ mod tests {
     }
     let completions = ["./photos/cat.jpg", "./photos/cats/", "./photos/cow.png"].map(String::from);
     screen.press(KeyCode::Tab);
-    screen.app.complete(completions.to_vec());
+    screen.app.complete(screen.app.completion_target().unwrap(), completions.to_vec());
     screen.press(KeyCode::Tab);
     screen.press(KeyCode::Tab);
     let lines = screen.draw();
@@ -733,7 +733,10 @@ mod tests {
       narrow.press(KeyCode::Char(c));
     }
     narrow.press(KeyCode::Tab);
-    narrow.app.complete(["./c/a-long-name.jpg", "./c/b.jpg"].map(String::from).to_vec());
+    narrow.app.complete(
+      narrow.app.completion_target().unwrap(),
+      ["./c/a-long-name.jpg", "./c/b.jpg"].map(String::from).to_vec(),
+    );
     let lines = narrow.draw();
     assert!(lines[5].ends_with("┃ a-long-name.jpg ┃"), "{}", lines[5]);
 
@@ -743,7 +746,7 @@ mod tests {
       short.press(KeyCode::Char(c));
     }
     short.press(KeyCode::Tab);
-    short.app.complete((0..9).map(|index| format!("./c{index}.jpg")).collect());
+    short.app.complete(short.app.completion_target().unwrap(), (0..9).map(|index| format!("./c{index}.jpg")).collect());
     for _ in 0..6 {
       short.press(KeyCode::Tab);
     }

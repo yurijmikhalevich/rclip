@@ -37,7 +37,8 @@ enum Event {
   Terminal(TerminalEvent),
   Search(Response),
   Image(ImageKey, Result<Prepared, String>),
-  Completions(Vec<String>),
+  /// The paths that a path completes to.
+  Completions(String, Vec<String>),
 }
 
 pub fn run(db: Db, model: Model, filter: PathFilter, directory: String, top_k: usize) -> Result<()> {
@@ -154,8 +155,8 @@ impl Session<'_> {
   fn handle(&mut self, event: Event) -> Vec<Effect> {
     match event {
       Event::Search(response) => self.app.on_response(response),
-      Event::Completions(paths) => {
-        self.app.complete(paths);
+      Event::Completions(path, paths) => {
+        self.app.complete(path, paths);
         Vec::new()
       }
       Event::Image(key, result) => {
@@ -225,7 +226,8 @@ impl Session<'_> {
           // Listing a folder on a slow network share must not freeze the interface.
           let events = self.events.clone();
           std::thread::spawn(move || {
-            events.send(Event::Completions(complete::completions(&path))).ok();
+            let paths = complete::completions(&path);
+            events.send(Event::Completions(path, paths)).ok();
           });
         }
         Effect::CopyPath(filepath) => {
