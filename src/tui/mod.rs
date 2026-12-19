@@ -182,6 +182,9 @@ impl Session<'_> {
         Vec::new()
       }
       MouseEventKind::Down(MouseButton::Left) => {
+        if inside(self.hits.completions) {
+          return Vec::new();
+        }
         if inside(self.hits.input) {
           // A click places the cursor rather than selecting the query.
           self.app.focus = app::Focus::Search;

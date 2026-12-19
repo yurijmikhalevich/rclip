@@ -36,6 +36,8 @@ pub struct HitMap {
   pub cards: Vec<(Rect, usize)>,
   pub detail_image: Rect,
   pub filmstrip: Vec<(Rect, isize)>,
+  /// The completions shown over the results, which clicks do not reach through.
+  pub completions: Rect,
   /// The grid's full height in lines, for scrolling.
   pub grid_lines: usize,
 }
@@ -64,7 +66,8 @@ pub fn draw(frame: &mut Frame<'_>, app: &mut App, context: &mut Context<'_>) -> 
     View::Detail => draw_detail(frame.buffer_mut(), app, context, main, &mut hits),
   }
   draw_footer(frame.buffer_mut(), app, path_line, hotkeys);
-  draw_completions(frame.buffer_mut(), app, Rect::new(area.x, input.bottom(), area.width, main.height), term_x);
+  hits.completions =
+    draw_completions(frame.buffer_mut(), app, Rect::new(area.x, input.bottom(), area.width, main.height), term_x);
   draw_notifications(frame.buffer_mut(), app, Rect::new(area.x, area.y, area.width, main.bottom()));
   hits
 }
@@ -145,13 +148,15 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) -> u16 {
 }
 
 /// Shows the paths that the search field's path completes to in `area` under it, by their names, keeping the selected
-/// one in view. They start at `x`, or as far left of it as they need to fit.
-fn draw_completions(buffer: &mut Buffer, app: &App, area: Rect, x: u16) {
-  let Some(completions) = app.completions.as_ref().filter(|_| app.focus == Focus::Search) else { return };
+/// one in view. They start at `x`, or as far left of it as they need to fit. Returns where they were drawn.
+fn draw_completions(buffer: &mut Buffer, app: &App, area: Rect, x: u16) -> Rect {
+  let Some(completions) = app.completions.as_ref().filter(|_| app.focus == Focus::Search) else {
+    return Rect::default();
+  };
   // Inside the borders, as many as fit, up to eight.
   let rows = usize::from(area.height.saturating_sub(2)).min(8);
   if rows == 0 {
-    return;
+    return Rect::default();
   }
   let names: Vec<&str> = completions
     .paths
@@ -175,6 +180,7 @@ fn draw_completions(buffer: &mut Buffer, app: &App, area: Rect, x: u16) {
   Paragraph::new(lines.collect::<Vec<_>>())
     .block(Block::default().borders(Borders::ALL).border_type(border_type).border_style(border_style))
     .render(dropdown, buffer);
+  dropdown
 }
 
 /// Underlines the paths and URLs in the query, in red those that the search left out, and dimmed a URL that it
@@ -720,6 +726,7 @@ mod tests {
     let buffer = screen.terminal.backend().buffer();
     let reversed = |row: usize| buffer[(column as u16 + 2, 4 + row as u16)].modifier.contains(Modifier::REVERSED);
     assert_eq!((reversed(1), reversed(2), reversed(3)), (false, true, false));
+    assert_eq!(screen.hits.completions, Rect::new(column as u16, 4, 11, 5));
     // Near the right edge, they move left to fit.
     let mut narrow = Screen::showing("", &paths(3), (40, 40));
     for c in "a long query to the right edge + ./c".chars() {
