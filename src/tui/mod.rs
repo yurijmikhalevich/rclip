@@ -50,8 +50,7 @@ pub fn run(db: Db, model: Model, filter: PathFilter, directory: String, top_k: u
 
   let mut screen = Screen::enter()?;
   let channel = (events, events_rx);
-  let result =
-    event_loop(&mut screen, &input, &channel, &mut worker, &mut images, display_directory(&directory), top_k);
+  let result = event_loop(&mut screen, &input, &channel, &mut worker, &mut images, directory, top_k);
   images.clear(&mut std::io::stdout()).ok();
   screen.leave();
   input.stop();
@@ -96,7 +95,8 @@ fn event_loop(
   directory: String,
   top_k: usize,
 ) -> Result<()> {
-  let (app, effects) = App::new(directory, top_k);
+  let display = display_directory(&directory);
+  let (app, effects) = App::new(directory, display, top_k);
   let mut session = Session {
     screen,
     input,

@@ -582,6 +582,23 @@ esac
   }
 
   #[test]
+  fn plus_searches_like_the_selected_image() {
+    let run = Run::new();
+    let directory = test_images(&["books.jpg", "black kitty.jpeg", "cat.jpg"]);
+    let first = labels(&run, directory.path(), &["kitty"]);
+    let name = first[0].split_once("  ").unwrap().1;
+    let path = format!("./{name}");
+    let expected = labels(&run, directory.path(), &["kitty", "+", &path]);
+    let mut tui = Tui::start(tui_command(&run, directory.path(), directory.path()), true);
+    search(&mut tui, "kitty\r", &first);
+    // Down selects the first image, and + adds it to the query, quoted as it has a space, and searches.
+    tui.send("\x1b[B+");
+    tui.wait_for(&format!("kitty + \"{path}\""));
+    search(&mut tui, "", &expected);
+    tui.quit();
+  }
+
+  #[test]
   fn the_search_field_takes_the_shell_s_editing_keys() {
     let run = Run::new();
     let (directory, _) = images(&["cat.jpg"]);
