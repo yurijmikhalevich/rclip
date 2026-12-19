@@ -23,6 +23,8 @@ const FILMSTRIP_SLOT_WIDTH: u16 = 16;
 
 const ACCENT: Color = Color::Blue;
 const BLURRED: Color = Color::DarkGray;
+/// The path completions' widest, borders included.
+const COMPLETIONS_MAX_WIDTH: u16 = 40;
 
 fn muted() -> Style {
   Style::default().add_modifier(Modifier::DIM)
@@ -175,9 +177,11 @@ fn draw_completions(buffer: &mut Buffer, app: &App, area: Rect, x: u16) -> Rect 
     })
     .collect();
   let first = completions.selected.map_or(0, |selected| (selected + 1).saturating_sub(rows));
-  let shown = &names[first..names.len().min(first + rows)];
+  // Long names are cut in the middle, keeping the end that tells similar ones apart.
+  let name_width = usize::from(COMPLETIONS_MAX_WIDTH.min(area.width).saturating_sub(4));
+  let shown: Vec<String> =
+    names[first..names.len().min(first + rows)].iter().map(|name| ellipsize_middle(name, name_width)).collect();
   let width = u16::try_from(shown.iter().map(|name| name.width()).max().unwrap_or(0) + 4).unwrap_or(u16::MAX);
-  let width = width.min(area.width);
   let dropdown = Rect::new(x.min(area.right() - width), area.y, width, shown.len() as u16 + 2);
   Clear.render(dropdown, buffer);
   let (border_type, border_style) = border(true);
@@ -192,6 +196,8 @@ fn draw_completions(buffer: &mut Buffer, app: &App, area: Rect, x: u16) -> Rect 
   let (left, right) = (dropdown.x, dropdown.right() - 1);
   buffer[(left, dropdown.y)].set_symbol(if left == area.x { "┣" } else { "┳" });
   buffer[(right, dropdown.y)].set_symbol(if right == area.right() - 1 { "┫" } else { "┳" });
+  let track = Rect::new(right, dropdown.y + 1, 1, shown.len() as u16);
+  draw_scrollbar(buffer, track, first, names.len(), shown.len());
   dropdown
 }
 
@@ -228,6 +234,25 @@ fn ellipsize(text: &str, width: usize) -> String {
   }
   shortened.push('…');
   shortened
+}
+
+/// Shortens `text` to `width` terminal columns by replacing its middle with `…`, if it had to be cut.
+fn ellipsize_middle(text: &str, width: usize) -> String {
+  if text.width() <= width {
+    return text.to_string();
+  }
+  let mut tail = Vec::new();
+  let mut used = 0;
+  for grapheme in text.graphemes(true).rev() {
+    used += grapheme.width();
+    if used > width.saturating_sub(1) / 2 {
+      break;
+    }
+    tail.push(grapheme);
+  }
+  tail.reverse();
+  let tail = tail.concat();
+  ellipsize(text, width - tail.width()) + &tail
 }
 
 /// Column widths of a grid that fits as many columns of at least the minimum width as possible.
@@ -773,6 +798,18 @@ mod tests {
       .filter_map(|line| line.split_whitespace().find(|word| word.starts_with("c") && word.ends_with(".jpg")))
       .collect();
     assert_eq!(shown, ["c1.jpg", "c2.jpg", "c3.jpg", "c4.jpg", "c5.jpg"], "{}", lines.join("\n"));
+    // Their right border shows where the shown ones are among all of them.
+    let border = lines[4].chars().position(|c| c == 'c').unwrap() + "c1.jpg ".len();
+    let scrollbar: String = lines[4..9].iter().map(|line| line.chars().nth(border).unwrap()).collect();
+    assert_eq!(scrollbar, "┃┃│││", "{}", lines.join("\n"));
+
+    // Long names are cut in the middle to keep them narrow.
+    let mut long = Screen::showing("", &paths(3), (100, 40));
+    let name = format!("{}-edited.jpg", "a".repeat(50));
+    type_path(&mut long, "./a", &[&name, "b.jpg"]);
+    long.draw();
+    assert_eq!(long.hits.completions.width, COMPLETIONS_MAX_WIDTH);
+    assert!(long.draw()[4].contains(&format!(" {}…{}-edited.jpg ", "a".repeat(18), "a".repeat(6))));
 
     // Leaving the search field closes them.
     screen.press(KeyCode::Esc);
@@ -975,6 +1012,8 @@ mod tests {
   fn ellipsizes_long_text() {
     assert_eq!(ellipsize("abcdef", 4), "abc…");
     assert_eq!(ellipsize("abc", 4), "abc");
+    assert_eq!(ellipsize_middle("IMG_1234_edited.jpg", 11), "IMG_1…d.jpg");
+    assert_eq!(ellipsize_middle("abc", 4), "abc");
     // Wide characters take two columns each.
     assert_eq!(ellipsize("猫猫猫", 4), "猫…");
     assert_eq!(ellipsize("猫猫", 4), "猫猫");
