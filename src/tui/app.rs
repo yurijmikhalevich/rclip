@@ -620,15 +620,20 @@ impl App {
     self.refresh_completions()
   }
 
-  /// Shows what the path at the cursor completes to, listing its folder if it has not been.
+  /// Shows what the path at the cursor completes to, listing its folder if it has not been. Leaving the folder drops
+  /// its listing, so that coming back lists it again.
   fn refresh_completions(&mut self) -> Vec<Effect> {
     self.completions = None;
-    let Some(target) = self.completion_target() else { return Vec::new() };
-    let Some((folder, start)) = complete::split(&target) else { return Vec::new() };
+    let target = self.completion_target();
+    let split = target.as_deref().and_then(complete::split);
+    if self.listing.as_ref().is_some_and(|(listed, _)| split.is_none_or(|(folder, _)| folder != listed)) {
+      self.listing = None;
+    }
+    let (Some(target), Some((folder, start))) = (target.as_deref(), split) else { return Vec::new() };
     match &self.listing {
       Some((listed, names)) if listed == folder => {
         let paths: Vec<String> = complete::matching(names, start).map(|name| format!("{folder}{name}")).collect();
-        if !paths.is_empty() && paths != [target.as_str()] {
+        if !paths.is_empty() && paths != [target] {
           self.completions = Some(Completions { paths, selected: None });
         }
         Vec::new()
@@ -1298,11 +1303,11 @@ mod tests {
     assert_eq!(selected(KeyCode::Down), Some(0));
     assert_eq!(app.on_key(key(KeyCode::Enter)), []);
     assert_eq!((app.input.text.as_str(), shown(&app), app.focus), ("kitty + 2:./cat.jpg", None, Focus::Search));
-    // Text ends the completions, and a path in the middle of the query completes without being shown dimmed.
+    // Text ends the completions, and a path in the middle of the query completes without being shown dimmed. Its
+    // folder is listed again, as the cursor left it.
     assert_eq!(type_text(&mut app, " - dog"), []);
-    for _ in 0.." - dog".len() {
-      app.on_key(key(KeyCode::Left));
-    }
+    let effects = (0.." - dog".len()).flat_map(|_| app.on_key(key(KeyCode::Left))).collect();
+    list(&mut app, effects, &["cat.jpg", "cats/", "dog.png"]);
     for _ in 0..".jpg".len() {
       app.on_key(key(KeyCode::Backspace));
     }
@@ -1347,7 +1352,12 @@ mod tests {
     assert_eq!(shown(&app), Some((vec!["./a/x.jpg", "./a/xs/"], None)));
     // Only the latest folder is kept.
     app.on_key(key(KeyCode::Backspace));
-    assert_eq!(app.on_key(key(KeyCode::Backspace)), [Effect::List("./".into())]);
+    let effects = app.on_key(key(KeyCode::Backspace));
+    assert_eq!(effects, [Effect::List("./".into())]);
+    list(&mut app, effects, &["a/"]);
+    // Leaving the path drops its folder's listing too, so that coming back lists it again.
+    app.on_key(ctrl('u'));
+    assert_eq!(type_text(&mut app, "./"), [Effect::List("./".into())]);
   }
 
   #[test]
