@@ -194,9 +194,8 @@ pub struct App {
   /// The terms that the last search left out, and why.
   pub skipped: Vec<(String, Skipped)>,
   pub completions: Option<Completions>,
-  /// The search field's text and cursor when completions were last asked for, which they complete only if both
-  /// are unchanged when they arrive.
-  completing: Option<(String, usize)>,
+  /// The path whose completions are being listed, which another Tab doesn't list again.
+  completing: Option<String>,
   pub notifications: Vec<Notification>,
   /// The first visible line of the grid.
   pub scroll: usize,
@@ -564,8 +563,10 @@ impl App {
     }
     match key.code {
       KeyCode::Tab => {
-        let Some(target) = self.completion_target() else { return Vec::new() };
-        self.completing = Some((self.input.text.clone(), self.input.cursor));
+        let Some(target) = self.completion_target().filter(|target| self.completing.as_ref() != Some(target)) else {
+          return Vec::new();
+        };
+        self.completing = Some(target.clone());
         vec![Effect::Complete(target)]
       }
       KeyCode::Enter => {
@@ -603,13 +604,15 @@ impl App {
     (is_file_path(path) && !path.starts_with("file://")).then(|| path.to_string())
   }
 
-  /// Completes the path at the cursor to `paths`, which [`Effect::Complete`] listed: to the only one, or as far as
-  /// they all go, showing them to choose from. They are dropped if the search field changed since.
-  pub fn complete(&mut self, paths: Vec<String>) {
-    if self.completing.take() != Some((self.input.text.clone(), self.input.cursor)) {
+  /// Completes the path at the cursor to `paths`, which [`Effect::Complete`] listed for `target`: to the only one, or
+  /// as far as they all go, showing them to choose from. They are dropped if the cursor is no longer on `target`.
+  pub fn complete(&mut self, target: String, paths: Vec<String>) {
+    if self.completing.as_ref() == Some(&target) {
+      self.completing = None;
+    }
+    if self.completion_target().as_ref() != Some(&target) {
       return;
     }
-    let Some(target) = self.completion_target() else { return };
     match &paths[..] {
       [] => {}
       [path] => self.complete_to(path),
@@ -1220,8 +1223,8 @@ mod tests {
 
   /// Presses Tab and answers it with `paths`.
   fn tab_complete(app: &mut App, paths: Vec<String>) {
-    assert!(matches!(app.on_key(key(KeyCode::Tab))[..], [Effect::Complete(_)]));
-    app.complete(paths);
+    let [Effect::Complete(target)] = &app.on_key(key(KeyCode::Tab))[..] else { panic!("Tab lists no completions") };
+    app.complete(target.clone(), paths);
   }
 
   #[test]
@@ -1237,7 +1240,7 @@ mod tests {
     assert!(app.hotkeys().contains(&("Tab".into(), "Complete path")));
     assert_eq!(app.on_key(key(KeyCode::Tab)), [Effect::Complete("./ca".into())]);
     app.debounce = None;
-    app.complete(paths(&["./cat.jpg"]));
+    app.complete("./ca".into(), paths(&["./cat.jpg"]));
     assert_eq!((app.input.text.as_str(), app.input.cursor), ("kitty + 2:./cat.jpg - dog", 19));
     assert!(app.debounce.is_some());
     // Nothing to complete to changes nothing.
@@ -1282,14 +1285,39 @@ mod tests {
     type_text(&mut app, "./ca");
     app.on_key(key(KeyCode::Tab));
     app.on_key(key(KeyCode::Backspace));
-    app.complete(paths(&["./cat.jpg"]));
+    app.complete("./ca".into(), paths(&["./cat.jpg"]));
     assert_eq!(app.input.text, "./c");
     // Moving the cursor to another path drops them too.
     type_text(&mut app, " + ./dog");
     app.on_key(key(KeyCode::Tab));
     app.on_key(key(KeyCode::Home));
-    app.complete(paths(&["./dog.jpg", "./dogs/"]));
+    app.complete("./dog".into(), paths(&["./dog.jpg", "./dogs/"]));
     assert_eq!((app.input.text.as_str(), app.completions.as_ref()), ("./c + ./dog", None));
+  }
+
+  #[test]
+  fn a_listing_for_an_earlier_path_does_not_complete_the_path_edited_into() {
+    let (mut app, _) = browsing(2, 25);
+    type_text(&mut app, "./ca");
+    app.on_key(key(KeyCode::Tab));
+    app.on_key(key(KeyCode::Backspace));
+    app.on_key(key(KeyCode::Backspace));
+    type_text(&mut app, "do");
+    app.on_key(key(KeyCode::Tab));
+    app.complete("./ca".into(), paths(&["./cat.jpg"]));
+    assert_eq!(app.input.text, "./do");
+    app.complete("./do".into(), paths(&["./dogs/"]));
+    assert_eq!(app.input.text, "./dogs/");
+  }
+
+  #[test]
+  fn tab_lists_a_path_once_until_its_completions_arrive() {
+    let (mut app, _) = browsing(2, 25);
+    type_text(&mut app, "./ca");
+    assert_eq!(app.on_key(key(KeyCode::Tab)), [Effect::Complete("./ca".into())]);
+    assert_eq!(app.on_key(key(KeyCode::Tab)), []);
+    app.complete("./ca".into(), Vec::new());
+    assert_eq!(app.on_key(key(KeyCode::Tab)), [Effect::Complete("./ca".into())]);
   }
 
   #[test]
