@@ -662,7 +662,7 @@ esac
   }
 
   #[test]
-  fn tab_completes_paths() {
+  fn completes_paths_as_they_are_typed() {
     let run = Run::new();
     let directory = test_images(&["books.jpg", "black kitty.jpeg"]);
     let photos = directory.path().join("My Photos");
@@ -673,14 +673,19 @@ esac
     std::fs::write(photos.join("cats.txt"), "").unwrap();
     let expected = labels(&run, directory.path(), &["kitty", "-", "./My Photos/cat.jpg"]);
     let mut tui = Tui::start(tui_command(&run, directory.path(), directory.path()), true);
-    tui.send("kitty - ./My\t");
+    // The folder is offered, and the rest of its name is shown after the query for Tab to complete.
+    tui.send("kitty - ./My");
+    tui.wait_for("kitty - ./My Photos/");
+    tui.wait_for(" My Photos/ ");
+    tui.send("\t");
     tui.wait_for("kitty - \"./My Photos/\"");
-    // Both images start with "ca", which is completed, and are offered to choose from.
-    tui.send("c\t");
-    tui.wait_for("kitty - \"./My Photos/ca\" ");
+    // Both images start with "ca", which Tab completes, and Down selects among them.
+    tui.send("c");
     tui.wait_for(" camera.jpg ");
     assert!(tui.screen().contains(" cat.jpg ") && !tui.screen().contains("cats.txt"));
-    tui.send("\t\t\r");
+    tui.send("\t");
+    tui.wait_for("kitty - \"./My Photos/ca\" ");
+    tui.send("\x1b[B\x1b[B\r");
     tui.wait_for("kitty - \"./My Photos/cat.jpg\"");
     search(&mut tui, "\r", &expected);
     tui.quit();

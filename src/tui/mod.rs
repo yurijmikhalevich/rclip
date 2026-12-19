@@ -37,8 +37,8 @@ enum Event {
   Terminal(TerminalEvent),
   Search(Response),
   Image(ImageKey, Result<Prepared, String>),
-  /// The paths that a path completes to.
-  Completions(String, Vec<String>),
+  /// What a folder holds, to complete paths in it.
+  Listed(String, Vec<String>),
 }
 
 pub fn run(db: Db, model: Model, filter: PathFilter, directory: String, top_k: usize) -> Result<()> {
@@ -73,7 +73,7 @@ struct Session<'a> {
   input: &'a InputReader,
   worker: &'a mut Worker,
   images: &'a mut Images,
-  /// For the completions listed in the background.
+  /// For the folders listed in the background.
   events: Sender<Event>,
   app: App,
   hits: ui::HitMap,
@@ -155,10 +155,7 @@ impl Session<'_> {
   fn handle(&mut self, event: Event) -> Vec<Effect> {
     match event {
       Event::Search(response) => self.app.on_response(response),
-      Event::Completions(path, paths) => {
-        self.app.complete(path, paths);
-        Vec::new()
-      }
+      Event::Listed(folder, names) => self.app.listed(folder, names),
       Event::Image(key, result) => {
         self.images.loaded(key, result);
         Vec::new()
@@ -222,12 +219,12 @@ impl Session<'_> {
       match effect {
         Effect::Quit => return Ok(true),
         Effect::Request(generation, request) => self.worker.request(generation, request),
-        Effect::Complete(path) => {
+        Effect::List(folder) => {
           // Listing a folder on a slow network share must not freeze the interface.
           let events = self.events.clone();
           std::thread::spawn(move || {
-            let paths = complete::completions(&path);
-            events.send(Event::Completions(path, paths)).ok();
+            let names = complete::list(&folder);
+            events.send(Event::Listed(folder, names)).ok();
           });
         }
         Effect::CopyPath(filepath) => {

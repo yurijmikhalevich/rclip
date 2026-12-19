@@ -1,23 +1,21 @@
 //! Completes the path at the end of a search term from the files on disk.
 
-/// The paths that `path` completes to: the folders and the image files rclip indexes in its folder whose names start
-/// with the rest of it, ignoring case, sorted by name. A folder ends with a separator, as `path`'s folder does. Hidden
-/// files and folders are listed only for a name that starts with a dot.
-pub fn completions(path: &str) -> Vec<String> {
+/// Splits `path` into its folder, which ends with a separator, and the start of the name in it.
+pub fn split(path: &str) -> Option<(&str, &str)> {
   let separators: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
-  let Some(split) = path.rfind(separators) else { return Vec::new() };
-  let (folder, prefix) = path.split_at(split + 1);
-  let separator = &folder[split..];
+  Some(path.split_at(path.rfind(separators)? + 1))
+}
+
+/// The folders and the image files rclip indexes in `folder`, which [`split`] gives, sorted by name ignoring case.
+/// A folder's name ends with the separator that `folder` ends with.
+pub fn list(folder: &str) -> Vec<String> {
+  let separator = &folder[folder.len() - 1..];
   let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
-  let prefix = prefix.to_lowercase();
   let mut names: Vec<String> = entries
     .flatten()
     .filter_map(|entry| {
       let name = entry.file_name().into_string().ok()?;
-      if !name.to_lowercase().starts_with(&prefix) || (name.starts_with('.') && !prefix.starts_with('.')) {
-        return None;
-      }
-      // A link is completed as what it links to. Only files are images: reading a named pipe could wait forever.
+      // A link is listed as what it links to. Only files are images: reading a named pipe could wait forever.
       let mut file_type = entry.file_type().ok()?;
       if file_type.is_symlink() {
         file_type = std::fs::metadata(entry.path()).ok()?.file_type();
@@ -30,7 +28,15 @@ pub fn completions(path: &str) -> Vec<String> {
     })
     .collect();
   names.sort_by_key(|name| name.to_lowercase());
-  names.into_iter().map(|name| format!("{folder}{name}")).collect()
+  names
+}
+
+/// The `names` that start with `start`, ignoring case. Hidden ones match only a `start` that starts with a dot.
+pub fn matching<'a>(names: &'a [String], start: &str) -> impl Iterator<Item = &'a String> {
+  let start = start.to_lowercase();
+  names
+    .iter()
+    .filter(move |name| name.to_lowercase().starts_with(&start) && (!name.starts_with('.') || start.starts_with('.')))
 }
 
 #[cfg(test)]
@@ -38,7 +44,7 @@ mod tests {
   use super::*;
 
   #[test]
-  fn completes_folders_and_images_ignoring_case() {
+  fn lists_folders_and_images_and_matches_them_ignoring_case() {
     let directory = tempfile::tempdir().unwrap();
     for folder in ["Cats", "cars", ".hidden", "dogs"] {
       std::fs::create_dir(directory.path().join(folder)).unwrap();
@@ -56,16 +62,16 @@ mod tests {
       assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o644) }, 0);
     }
     let folder = format!("{}/", directory.path().to_str().unwrap());
-    let completed = |path: &str| -> Vec<String> {
-      completions(&format!("{folder}{path}")).into_iter().map(|path| path[folder.len()..].to_string()).collect()
-    };
+    let names = list(&folder);
+    let completed = |start: &str| -> Vec<&str> { matching(&names, start).map(String::as_str).collect() };
     // The links are to a folder and an image, while the pipe and the broken link are left out.
     let links: &[&str] = if cfg!(unix) { &["cat-link.jpg", "cat-link/"] } else { &[] };
     assert_eq!(completed("ca"), [&["Car.heic", "cars/"][..], links, &["cat.JPG", "Cats/"]].concat());
     assert_eq!(completed("CAT"), [links, &["cat.JPG", "Cats/"]].concat());
     assert_eq!(completed(".")[..], [".cat.jpg", ".hidden/"]);
     assert_eq!(completed("x"), [""; 0]);
-    assert_eq!(completed("dogs/"), [""; 0]);
-    assert_eq!(completions(&format!("{folder}missing/ca")), [""; 0]);
+    assert_eq!(list(&format!("{folder}missing/")), [""; 0]);
+    assert_eq!(split("./My Photos/ca"), Some(("./My Photos/", "ca")));
+    assert_eq!(split("ca"), None);
   }
 }
