@@ -698,7 +698,7 @@ impl App {
     let filepath = &self.selected_result().expect("an image is selected").filepath;
     let relative = filepath.strip_prefix(&self.root).and_then(|path| path.strip_prefix(std::path::MAIN_SEPARATOR));
     let path = quote(&relative.map_or(filepath.clone(), |path| format!(".{}{path}", std::path::MAIN_SEPARATOR)));
-    let query = self.input.query();
+    let query = query::close_quote(self.input.query());
     self.input.text = match (query.is_empty(), add) {
       (true, true) => path,
       (true, false) => format!("- {path}"),
@@ -1062,7 +1062,7 @@ mod tests {
     app.on_key(key(KeyCode::Backspace));
     app.on_key(key(KeyCode::Down));
     assert!(app.hotkeys().contains(&("+/-".into(), "More/less like this")));
-    let mut press = |selected: usize, c: char| {
+    let press = |app: &mut App, selected: usize, c: char| {
       app.selected = selected;
       let effects = app.on_key(key(KeyCode::Char(c)));
       let [Effect::Request(_, Request::Search { query, submitted: true })] = effects.as_slice() else {
@@ -1072,9 +1072,13 @@ mod tests {
       query.clone()
     };
     // Paths are relative to the searched folder, quoted if they need to be, and absolute outside it.
-    assert_eq!(press(0, '-'), format!("- .{sep}0.jpg"));
-    assert_eq!(press(1, '+'), format!("- .{sep}0.jpg + \".{sep}my cat.jpg\""));
-    assert_eq!(press(2, '+'), format!("- .{sep}0.jpg + \".{sep}my cat.jpg\" + {sep}elsewhere{sep}2.jpg"));
+    assert_eq!(press(&mut app, 0, '-'), format!("- .{sep}0.jpg"));
+    assert_eq!(press(&mut app, 1, '+'), format!("- .{sep}0.jpg + \".{sep}my cat.jpg\""));
+    assert_eq!(press(&mut app, 2, '+'), format!("- .{sep}0.jpg + \".{sep}my cat.jpg\" + {sep}elsewhere{sep}2.jpg"));
+    // A quote left open, as completing a folder leaves it, is closed first, so the path is a term of its own.
+    app.input.text = "\"kitty".into();
+    assert_eq!(press(&mut app, 0, '+'), format!("\"kitty\" + .{sep}0.jpg"));
+    assert_eq!(query::parse(&app.input.text).len(), 2);
   }
 
   #[test]
