@@ -5,6 +5,7 @@ mod onnx;
 pub mod tokenizer;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
@@ -137,8 +138,9 @@ impl Model {
     Ok(features)
   }
 
-  /// Embeds the image at a path or URL, which a query names without its multiplier.
-  pub fn query_image_features(&self, query: &str) -> Result<Vec<f32>, QueryError> {
+  /// Embeds the image at a path or URL, which a query names without its multiplier. Setting `cancel` stops waiting
+  /// for a download.
+  pub fn query_image_features(&self, query: &str, cancel: Option<&AtomicBool>) -> Result<Vec<f32>, QueryError> {
     let modified = if is_http_url(query) {
       None
     } else {
@@ -158,7 +160,7 @@ impl Model {
     {
       return Ok(cached.features.clone());
     }
-    let image = if is_http_url(query) { download_image(query)? } else { read_query_image(query)? };
+    let image = if is_http_url(query) { download_cancellably(query, cancel)? } else { read_query_image(query)? };
     let mut batch = Vec::with_capacity(preprocess::TENSOR_LEN);
     preprocess::preprocess_into(&image, &mut batch);
     // Only one decoded image is in memory at a time.
@@ -184,7 +186,7 @@ impl Model {
     if !images.is_empty() {
       let mut features = Vec::with_capacity(images.len() * VECTOR_SIZE);
       for (_, query) in &images {
-        features.extend(self.query_image_features(query)?);
+        features.extend(self.query_image_features(query, None)?);
       }
       let multipliers: Vec<f64> = images.iter().map(|(multiplier, _)| *multiplier).collect();
       image_features = Some(weighted_sum(&features, &multipliers));
@@ -240,6 +242,21 @@ const MAX_DOWNLOAD_SIZE_BYTES: u64 = 50_000_000;
 
 // See: https://meta.wikimedia.org/wiki/User-Agent_policy
 const USER_AGENT: &str = "rclip - (https://github.com/yurijmikhalevich/rclip)";
+
+/// Downloads on another thread when `cancel` is given, so that setting it stops waiting for a server that stalls,
+/// whose download then finishes unseen.
+fn download_cancellably(url: &str, cancel: Option<&AtomicBool>) -> Result<RgbImage, QueryError> {
+  let Some(cancel) = cancel else { return download_image(url) };
+  let (sender, receiver) = crossbeam_channel::bounded(1);
+  let owned = url.to_string();
+  std::thread::spawn(move || sender.send(download_image(&owned)).ok());
+  while !cancel.load(Ordering::Relaxed) {
+    if let Ok(result) = receiver.recv_timeout(std::time::Duration::from_millis(50)) {
+      return result;
+    }
+  }
+  Err(QueryError::Other(anyhow::anyhow!("the download of {url} was cancelled")))
+}
 
 fn download_image(url: &str) -> Result<RgbImage, QueryError> {
   let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -356,6 +373,27 @@ mod tests {
   }
 
   #[test]
+  fn a_cancelled_download_stops_waiting_for_the_server() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/cat.png", listener.local_addr().unwrap());
+    // The server accepts the connection and never answers.
+    std::thread::spawn(move || {
+      let _stalled: Vec<_> = listener.incoming().collect();
+    });
+    let cancel = AtomicBool::new(false);
+    let started = std::time::Instant::now();
+    std::thread::scope(|scope| {
+      scope.spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        cancel.store(true, Ordering::Relaxed);
+      });
+      let Err(error) = download_cancellably(&url, Some(&cancel)) else { panic!("the download is cancelled") };
+      assert!(error.to_string().contains("was cancelled"), "{error}");
+    });
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+  }
+
+  #[test]
   fn missing_query_images_are_reported_as_not_found_whatever_their_format() {
     for (query, path) in [("./missing.heic", "./missing.heic"), ("file:///missing/cat.jpg", "/missing/cat.jpg")] {
       assert!(matches!(read_query_image(query), Err(QueryError::NotFound(missing)) if missing == path));
@@ -372,13 +410,13 @@ mod tests {
     let modified = std::fs::metadata(&path).unwrap().modified().ok();
     let cached = QueryImage { modified, features: vec![1.0] };
     model.query_images.lock().unwrap().insert(query.to_string(), cached);
-    assert_eq!(model.query_image_features(query).unwrap(), [1.0]);
+    assert_eq!(model.query_image_features(query, None).unwrap(), [1.0]);
     let file = std::fs::File::options().write(true).open(&path).unwrap();
     file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
-    assert!(matches!(model.query_image_features(query), Err(QueryError::NotAnImage(_))));
+    assert!(matches!(model.query_image_features(query, None), Err(QueryError::NotAnImage(_))));
     // A folder is no image, whatever its name.
     let folder = directory.path().to_str().unwrap();
-    assert!(matches!(model.query_image_features(folder), Err(QueryError::NotFound(_))));
+    assert!(matches!(model.query_image_features(folder, None), Err(QueryError::NotFound(_))));
   }
 
   #[test]
