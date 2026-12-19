@@ -194,6 +194,9 @@ pub struct App {
   /// The terms that the last search left out, and why.
   pub skipped: Vec<(String, Skipped)>,
   pub completions: Option<Completions>,
+  /// The search field's text and cursor when completions were last asked for, which they complete only if both
+  /// are unchanged when they arrive.
+  completing: Option<(String, usize)>,
   pub notifications: Vec<Notification>,
   /// The first visible line of the grid.
   pub scroll: usize,
@@ -228,6 +231,7 @@ impl App {
       ranked: false,
       skipped: Vec::new(),
       completions: None,
+      completing: None,
       notifications: Vec::new(),
       scroll: 0,
       reveal_selection: false,
@@ -559,7 +563,11 @@ impl App {
       }
     }
     match key.code {
-      KeyCode::Tab => self.completion_target().map(|target| vec![Effect::Complete(target)]).unwrap_or_default(),
+      KeyCode::Tab => {
+        let Some(target) = self.completion_target() else { return Vec::new() };
+        self.completing = Some((self.input.text.clone(), self.input.cursor));
+        vec![Effect::Complete(target)]
+      }
       KeyCode::Enter => {
         self.debounce = None;
         self.begin_search(self.input.query().to_string(), true)
@@ -596,8 +604,11 @@ impl App {
   }
 
   /// Completes the path at the cursor to `paths`, which [`Effect::Complete`] listed: to the only one, or as far as
-  /// they all go, showing them to choose from.
+  /// they all go, showing them to choose from. They are dropped if the search field changed since.
   pub fn complete(&mut self, paths: Vec<String>) {
+    if self.completing.take() != Some((self.input.text.clone(), self.input.cursor)) {
+      return;
+    }
     let Some(target) = self.completion_target() else { return };
     match &paths[..] {
       [] => {}
@@ -1207,6 +1218,12 @@ mod tests {
     paths.iter().map(|path| path.to_string()).collect()
   }
 
+  /// Presses Tab and answers it with `paths`.
+  fn tab_complete(app: &mut App, paths: Vec<String>) {
+    assert!(matches!(app.on_key(key(KeyCode::Tab))[..], [Effect::Complete(_)]));
+    app.complete(paths);
+  }
+
   #[test]
   fn tab_completes_the_path_at_the_cursor() {
     let (mut app, _) = browsing(2, 25);
@@ -1224,7 +1241,7 @@ mod tests {
     assert_eq!((app.input.text.as_str(), app.input.cursor), ("kitty + 2:./cat.jpg - dog", 19));
     assert!(app.debounce.is_some());
     // Nothing to complete to changes nothing.
-    app.complete(Vec::new());
+    tab_complete(&mut app, Vec::new());
     assert_eq!((app.input.text.as_str(), app.completions.as_ref()), ("kitty + 2:./cat.jpg - dog", None));
   }
 
@@ -1233,7 +1250,7 @@ mod tests {
     let (mut app, _) = browsing(2, 25);
     type_text(&mut app, "./c");
     let completions = paths(&["./cat.jpg", "./cats/", "./cattle.png"]);
-    app.complete(completions.clone());
+    tab_complete(&mut app, completions.clone());
     assert_eq!(app.input.text, "./cat");
     assert_eq!(app.completions, Some(Completions { paths: completions.clone(), selected: None }));
     assert_eq!(app.hotkeys()[0], ("Tab/Arrows".into(), "Select"));
@@ -1251,24 +1268,40 @@ mod tests {
     assert_eq!((app.input.text.as_str(), app.completions.as_ref(), app.focus), ("./cats/", None, Focus::Search));
 
     // Esc only closes the completions, and other keys close them and do what they do.
-    app.complete(completions.clone());
+    tab_complete(&mut app, completions.clone());
     app.on_key(key(KeyCode::Esc));
     assert_eq!((app.completions.as_ref(), app.focus), (None, Focus::Search));
-    app.complete(completions);
+    tab_complete(&mut app, completions);
     type_text(&mut app, "x");
     assert_eq!((app.input.text.as_str(), app.completions.as_ref()), ("./cats/x", None));
+  }
+
+  #[test]
+  fn completions_that_arrive_after_the_query_changed_are_dropped() {
+    let (mut app, _) = browsing(2, 25);
+    type_text(&mut app, "./ca");
+    app.on_key(key(KeyCode::Tab));
+    app.on_key(key(KeyCode::Backspace));
+    app.complete(paths(&["./cat.jpg"]));
+    assert_eq!(app.input.text, "./c");
+    // Moving the cursor to another path drops them too.
+    type_text(&mut app, " + ./dog");
+    app.on_key(key(KeyCode::Tab));
+    app.on_key(key(KeyCode::Home));
+    app.complete(paths(&["./dog.jpg", "./dogs/"]));
+    assert_eq!((app.input.text.as_str(), app.completions.as_ref()), ("./c + ./dog", None));
   }
 
   #[test]
   fn completed_paths_are_quoted_when_they_need_to_be() {
     let (mut app, _) = browsing(2, 25);
     type_text(&mut app, "cat - ./My");
-    app.complete(paths(&["./My Photos/"]));
+    tab_complete(&mut app, paths(&["./My Photos/"]));
     assert_eq!(app.input.text, "cat - \"./My Photos/\"");
     assert_eq!(app.completion_target().as_deref(), Some("./My Photos/"));
     // Windows doesn't allow quotes in names.
     if !cfg!(windows) {
-      app.complete(paths(&["./My Photos/a \"b\".jpg"]));
+      tab_complete(&mut app, paths(&["./My Photos/a \"b\".jpg"]));
       assert_eq!(app.input.text, "cat - \"./My Photos/a \\\"b\\\".jpg\"");
       assert_eq!(query::parse(&app.input.text)[1].text, "./My Photos/a \"b\".jpg");
     }
