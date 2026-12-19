@@ -147,7 +147,11 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) -> u16 {
 /// Shows the paths that the search field's path completes to under it, by their names, keeping the selected one in view.
 fn draw_completions(buffer: &mut Buffer, app: &App, area: Rect) {
   let Some(completions) = app.completions.as_ref().filter(|_| app.focus == Focus::Search) else { return };
-  const ROWS: usize = 8;
+  // Inside the borders, as many as fit, up to eight.
+  let rows = usize::from(area.height.saturating_sub(2)).min(8);
+  if rows == 0 {
+    return;
+  }
   let names: Vec<&str> = completions
     .paths
     .iter()
@@ -156,11 +160,11 @@ fn draw_completions(buffer: &mut Buffer, app: &App, area: Rect) {
       &path[folder_end..]
     })
     .collect();
-  let first = completions.selected.map_or(0, |selected| (selected + 1).saturating_sub(ROWS));
-  let shown = &names[first..names.len().min(first + ROWS)];
+  let first = completions.selected.map_or(0, |selected| (selected + 1).saturating_sub(rows));
+  let shown = &names[first..names.len().min(first + rows)];
   let width = shown.iter().map(|name| name.width()).max().unwrap_or(0) + 4;
   let height = shown.len() + 2;
-  let dropdown = Rect::new(area.x, area.y, area.width.min(width as u16), area.height.min(height as u16));
+  let dropdown = Rect::new(area.x, area.y, area.width.min(width as u16), height as u16);
   Clear.render(dropdown, buffer);
   let (border_type, border_style) = border(true);
   let lines = shown.iter().enumerate().map(|(index, name)| {
@@ -715,6 +719,23 @@ mod tests {
     let buffer = screen.terminal.backend().buffer();
     let reversed = |row: usize| buffer[(column as u16 + 2, 4 + row as u16)].modifier.contains(Modifier::REVERSED);
     assert_eq!((reversed(1), reversed(2), reversed(3)), (false, true, false));
+    // In a short terminal, fewer of them are shown, keeping the selected one in view.
+    let mut short = Screen::showing("", &paths(3), (100, 12));
+    for c in "./c".chars() {
+      short.press(KeyCode::Char(c));
+    }
+    short.press(KeyCode::Tab);
+    short.app.complete((0..9).map(|index| format!("./c{index}.jpg")).collect());
+    for _ in 0..6 {
+      short.press(KeyCode::Tab);
+    }
+    let lines = short.draw();
+    let shown: Vec<&str> = lines[5..9]
+      .iter()
+      .filter_map(|line| line.split_whitespace().find(|word| word.starts_with("c") && word.ends_with(".jpg")))
+      .collect();
+    assert_eq!(shown, ["c2.jpg", "c3.jpg", "c4.jpg", "c5.jpg"], "{}", lines.join("\n"));
+
     // Leaving the search field closes them.
     screen.press(KeyCode::Esc);
     screen.press(KeyCode::Esc);
