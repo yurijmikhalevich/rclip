@@ -86,7 +86,7 @@ The snap can only search non-hidden folders in your home directory and, after
 ### macOS
 
 ```bash
-brew install yurijmikhalevich/tap/rclip
+brew install rclip
 ```
 
 **Note:** only Apple Silicon (arm64) Macs are supported.
