@@ -64,7 +64,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &mut App, context: &mut Context<'_>) -> 
     View::Detail => draw_detail(frame.buffer_mut(), app, context, main, &mut hits),
   }
   draw_footer(frame.buffer_mut(), app, path_line, hotkeys);
-  draw_completions(frame.buffer_mut(), app, Rect::new(term_x, input.bottom(), area.right() - term_x, main.height));
+  draw_completions(frame.buffer_mut(), app, Rect::new(area.x, input.bottom(), area.width, main.height), term_x);
   draw_notifications(frame.buffer_mut(), app, Rect::new(area.x, area.y, area.width, main.bottom()));
   hits
 }
@@ -144,8 +144,9 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, area: Rect) -> u16 {
   inner.x + u16::try_from(shown_before.width()).unwrap_or(u16::MAX).min(inner.width)
 }
 
-/// Shows the paths that the search field's path completes to under it, by their names, keeping the selected one in view.
-fn draw_completions(buffer: &mut Buffer, app: &App, area: Rect) {
+/// Shows the paths that the search field's path completes to in `area` under it, by their names, keeping the selected
+/// one in view. They start at `x`, or as far left of it as they need to fit.
+fn draw_completions(buffer: &mut Buffer, app: &App, area: Rect, x: u16) {
   let Some(completions) = app.completions.as_ref().filter(|_| app.focus == Focus::Search) else { return };
   // Inside the borders, as many as fit, up to eight.
   let rows = usize::from(area.height.saturating_sub(2)).min(8);
@@ -162,9 +163,9 @@ fn draw_completions(buffer: &mut Buffer, app: &App, area: Rect) {
     .collect();
   let first = completions.selected.map_or(0, |selected| (selected + 1).saturating_sub(rows));
   let shown = &names[first..names.len().min(first + rows)];
-  let width = shown.iter().map(|name| name.width()).max().unwrap_or(0) + 4;
-  let height = shown.len() + 2;
-  let dropdown = Rect::new(area.x, area.y, area.width.min(width as u16), height as u16);
+  let width = u16::try_from(shown.iter().map(|name| name.width()).max().unwrap_or(0) + 4).unwrap_or(u16::MAX);
+  let width = width.min(area.width);
+  let dropdown = Rect::new(x.min(area.right() - width), area.y, width, shown.len() as u16 + 2);
   Clear.render(dropdown, buffer);
   let (border_type, border_style) = border(true);
   let lines = shown.iter().enumerate().map(|(index, name)| {
@@ -719,6 +720,16 @@ mod tests {
     let buffer = screen.terminal.backend().buffer();
     let reversed = |row: usize| buffer[(column as u16 + 2, 4 + row as u16)].modifier.contains(Modifier::REVERSED);
     assert_eq!((reversed(1), reversed(2), reversed(3)), (false, true, false));
+    // Near the right edge, they move left to fit.
+    let mut narrow = Screen::showing("", &paths(3), (40, 40));
+    for c in "a long query to the right edge + ./c".chars() {
+      narrow.press(KeyCode::Char(c));
+    }
+    narrow.press(KeyCode::Tab);
+    narrow.app.complete(["./c/a-long-name.jpg", "./c/b.jpg"].map(String::from).to_vec());
+    let lines = narrow.draw();
+    assert!(lines[5].ends_with("┃ a-long-name.jpg ┃"), "{}", lines[5]);
+
     // In a short terminal, fewer of them are shown, keeping the selected one in view.
     let mut short = Screen::showing("", &paths(3), (100, 12));
     for c in "./c".chars() {
