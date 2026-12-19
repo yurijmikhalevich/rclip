@@ -4,7 +4,9 @@ pub mod download;
 mod onnx;
 pub mod tokenizer;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
@@ -144,8 +146,8 @@ impl Model {
     let modified = if is_http_url(query) {
       None
     } else {
-      let path = query.strip_prefix("file://").unwrap_or(query);
-      match std::fs::metadata(path) {
+      let path = &query_file(query);
+      match std::fs::metadata(path.as_ref()) {
         Ok(metadata) if metadata.is_dir() => return Err(QueryError::NotFound(path.to_string())),
         Ok(metadata) => metadata.modified().ok(),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -227,7 +229,7 @@ fn normalize_rows(features: &mut [f32]) {
 }
 
 fn read_query_image(query: &str) -> Result<RgbImage, QueryError> {
-  let path = query.strip_prefix("file://").unwrap_or(query);
+  let path = &query_file(query);
   // Query images are chosen explicitly and decoded one at a time, so the indexing pixel cap does
   // not apply to them.
   imaging::read_image(path, None, Some(preprocess::IMAGE_SIZE)).map_err(|error| match error {
@@ -316,7 +318,23 @@ pub fn is_http_url(query: &str) -> bool {
 pub fn is_file_path(query: &str) -> bool {
   let bytes = query.as_bytes();
   let windows_absolute = bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
-  query.starts_with('/') || query.starts_with("file://") || query.starts_with("./") || windows_absolute
+  let windows_relative = cfg!(windows) && [".\\", "..\\", "~\\"].iter().any(|prefix| query.starts_with(prefix));
+  ["/", "file://", "./", "../", "~/"].iter().any(|prefix| query.starts_with(prefix))
+    || windows_absolute
+    || windows_relative
+}
+
+/// The file a path query names, with `file://` dropped and `~/` (or `~\` on Windows) meaning the home folder, as in a
+/// shell, since the interactive UI and quoted queries have no shell to expand it.
+pub fn query_file(query: &str) -> Cow<'_, str> {
+  let path = query.strip_prefix("file://").unwrap_or(query);
+  let rest = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\").filter(|_| cfg!(windows)));
+  // In the Snap package, `HOME` is the package's own folder.
+  let home = std::env::var_os("SNAP_REAL_HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
+  match (rest, home.or_else(std::env::home_dir)) {
+    (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned().into(),
+    _ => path.into(),
+  }
 }
 
 #[cfg(test)]
@@ -340,13 +358,35 @@ mod tests {
 
   #[test]
   fn classifies_queries() {
-    for query in ["cat", "a photo of a dog", "2:cat", "cat.jpg", "~/cat.jpg"] {
+    for query in ["cat", "a photo of a dog", "2:cat", "cat.jpg", "~cat.jpg", "..cat.jpg"] {
       assert!(is_text_query(query), "{query}");
     }
-    for query in
-      ["./cat.jpg", "/tmp/cat.jpg", "file:///tmp/cat.jpg", "C:\\cat.jpg", "https://x/y.jpg", "http://x", "2:./cat.jpg"]
-    {
+    for query in [
+      "./cat.jpg",
+      "../cat.jpg",
+      "~/cat.jpg",
+      "/tmp/cat.jpg",
+      "file:///tmp/cat.jpg",
+      "C:\\cat.jpg",
+      "https://x/y.jpg",
+      "http://x",
+      "2:./cat.jpg",
+    ] {
       assert!(!is_text_query(query), "{query}");
+    }
+    for query in [".\\cat.jpg", "..\\cat.jpg", "~\\cat.jpg"] {
+      assert_eq!(is_text_query(query), !cfg!(windows), "{query}");
+    }
+  }
+
+  #[test]
+  fn reads_query_files_from_the_home_folder() {
+    let home = std::env::home_dir().expect("the tests run with a home directory");
+    assert_eq!(query_file("~/cat.jpg"), home.join("cat.jpg").to_string_lossy());
+    assert_eq!(query_file("file:///tmp/cat.jpg"), "/tmp/cat.jpg");
+    assert_eq!(query_file("../~/cat.jpg"), "../~/cat.jpg");
+    if cfg!(windows) {
+      assert_eq!(query_file("~\\cat.jpg"), home.join("cat.jpg").to_string_lossy());
     }
   }
 

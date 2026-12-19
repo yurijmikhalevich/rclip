@@ -223,7 +223,7 @@ impl Session<'_> {
           // Listing a folder on a slow network share must not freeze the interface.
           let events = self.events.clone();
           std::thread::spawn(move || {
-            let names = complete::list(&folder);
+            let names = complete::list(&crate::model::query_file(&folder));
             events.send(Event::Listed(folder, names)).ok();
           });
         }
