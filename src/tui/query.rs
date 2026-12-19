@@ -32,7 +32,7 @@ pub fn parse(text: &str) -> Vec<Term> {
     }
     words.clear();
   };
-  for word in split_words(text) {
+  for word in split_words(text).0 {
     if !word.quoted && (word.text == "+" || word.text == "-") {
       push(sign, &mut words);
       sign = Some(if word.text == "+" { Sign::Add } else { Sign::Subtract });
@@ -42,6 +42,12 @@ pub fn parse(text: &str) -> Vec<Term> {
   }
   push(sign, &mut words);
   terms
+}
+
+/// `text` with the quote it leaves open, if any, closed, so that more terms can follow it.
+pub fn close_quote(text: &str) -> String {
+  let (_, open) = split_words(text);
+  text.chars().chain(open).collect()
 }
 
 struct Word {
@@ -56,8 +62,8 @@ struct Word {
 /// Splits `text` into words as a shell does, so that pasted and dropped paths keep their spaces. Double quotes keep
 /// whitespace and signs in a word. So do single quotes, but only in a word that starts with a quote, as an apostrophe
 /// in text is no quote. Outside Windows, whose paths use it, a backslash escapes the character after it, as in a dropped
-/// path. An unclosed quote runs to the end, as it does while it is typed.
-fn split_words(text: &str) -> Vec<Word> {
+/// path. An unclosed quote runs to the end, as it does while it is typed, and is returned with the words.
+fn split_words(text: &str) -> (Vec<Word>, Option<char>) {
   let escapes = !cfg!(windows);
   let mut words = Vec::new();
   let mut word: Option<Word> = None;
@@ -106,7 +112,7 @@ fn split_words(text: &str) -> Vec<Word> {
     current.span.end = end;
   }
   words.extend(word);
-  words
+  (words, quote)
 }
 
 #[cfg(test)]
@@ -197,5 +203,12 @@ mod tests {
     let chars: Vec<char> = text.chars().collect();
     let spans: Vec<String> = parse(text).into_iter().map(|term| chars[term.span].iter().collect()).collect();
     assert_eq!(spans, ["cat", "\"big dog\"", r"2:./a\ b.jpg"]);
+  }
+
+  #[test]
+  fn closes_the_quote_left_open() {
+    assert_eq!(close_quote("\"./My Photos/"), "\"./My Photos/\"");
+    assert_eq!(close_quote("'./cat"), "'./cat'");
+    assert_eq!(close_quote("\"cat\" + dog's"), "\"cat\" + dog's");
   }
 }

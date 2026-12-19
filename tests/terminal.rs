@@ -536,18 +536,18 @@ esac
 
     // A double click selects the card and opens it in the detail view.
     tui.click(tui.position_of("dog.jpg"), 2);
-    tui.wait_for("Grid view");
+    tui.wait_for(" Esc  Grid ");
     tui.wait_for(&paths[1]);
     // The filmstrip's middle slot shows the selection; a click on the slot to its right moves there.
     tui.click((60 + 17, 33), 1);
     tui.wait_for(&paths[2]);
     // A double click on the image returns to the grid, where the search field takes the focus on a click.
     tui.click((60, 15), 2);
-    tui.wait_until("the grid", TIMEOUT, |tui| !tui.screen().contains("Grid view"));
+    tui.wait_until("the grid", TIMEOUT, |tui| !tui.screen().contains(" Esc  Grid "));
     tui.click((10, 2), 1);
     tui.wait_for(" Down ");
     tui.send(DOWN);
-    tui.wait_for("hjkl");
+    tui.wait_for(" o  Preview ");
     assert!(tui.screen().contains(&paths[2]));
     tui.quit();
   }
@@ -579,6 +579,23 @@ esac
   fn search(tui: &mut Tui, keys: &str, labels: &[String]) {
     tui.send(keys);
     tui.wait_until(&format!("{labels:?}"), TIMEOUT, |tui| labels.iter().all(|label| tui.screen().contains(label)));
+  }
+
+  #[test]
+  fn plus_searches_like_the_selected_image() {
+    let run = Run::new();
+    let directory = test_images(&["books.jpg", "black kitty.jpeg", "cat.jpg"]);
+    let first = labels(&run, directory.path(), &["kitty"]);
+    let name = first[0].split_once("  ").unwrap().1;
+    let path = format!("./{name}");
+    let expected = labels(&run, directory.path(), &["kitty", "+", &path]);
+    let mut tui = Tui::start(tui_command(&run, directory.path(), directory.path()), true);
+    search(&mut tui, "kitty\r", &first);
+    // Down selects the first image, and + adds it to the query, quoted as it has a space, and searches.
+    tui.send("\x1b[B+");
+    tui.wait_for(&format!("kitty + \"{path}\""));
+    search(&mut tui, "", &expected);
+    tui.quit();
   }
 
   #[test]

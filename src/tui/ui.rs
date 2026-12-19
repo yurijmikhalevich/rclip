@@ -503,10 +503,17 @@ fn draw_footer(buffer: &mut Buffer, app: &App, path_line: Rect, hotkeys: Rect) {
       .render(path_line, buffer);
   }
   let highlight = Style::default().bg(BLURRED).fg(Color::White);
+  let mut keys = app.hotkeys();
+  let width =
+    |keys: &[(String, &str)]| keys.iter().map(|(key, label)| key.width() + label.width() + 5).sum::<usize>() - 2;
+  // Hints are dropped whole, rather than cut, keeping the one that quits.
+  while keys.len() > 1 && width(&keys) > usize::from(hotkeys.width) {
+    keys.remove(keys.len() - 2);
+  }
   let mut spans = Vec::new();
-  for (index, (key, label)) in app.hotkeys().into_iter().enumerate() {
+  for (index, (key, label)) in keys.into_iter().enumerate() {
     if index > 0 {
-      spans.push(Span::raw("   "));
+      spans.push(Span::raw("  "));
     }
     spans.push(Span::styled(format!(" {key} "), highlight));
     spans.push(Span::raw(format!(" {label}")));
@@ -570,7 +577,7 @@ mod tests {
   impl Screen {
     /// The app as it starts, with the request for its first results.
     fn new((width, height): (u16, u16)) -> (Self, Vec<Effect>) {
-      let (app, effects) = App::new("~/p".into(), 100);
+      let (app, effects) = App::new("/p".into(), "~/p".into(), 100);
       let (events, loaded) = unbounded();
       let screen = Screen {
         app,
@@ -824,6 +831,20 @@ mod tests {
   }
 
   #[test]
+  fn the_footer_drops_whole_hints_that_do_not_fit_keeping_quit() {
+    let footer = |width: u16| {
+      let mut screen = Screen::showing("", &paths(3), (width, 30));
+      screen.press(KeyCode::Down);
+      screen.draw().last().unwrap().trim().to_string()
+    };
+    let all = "/  Search   o  Preview   +/-  More/less like this   y  Copy   p  Copy path   s  Download   ^C  Quit";
+    assert_eq!(footer(102), all);
+    assert_eq!(footer(101), all.replace("s  Download   ", ""));
+    assert_eq!(footer(73), "/  Search   o  Preview   +/-  More/less like this   y  Copy   ^C  Quit");
+    assert_eq!(footer(12), "^C  Quit");
+  }
+
+  #[test]
   fn shows_notifications_with_their_titles() {
     let mut screen = Screen::showing("", &paths(1), (100, 40));
     screen.app.notify("cat.jpg", "Path copied", false);
@@ -970,7 +991,7 @@ mod tests {
 
   #[test]
   fn notifications_fit_their_wrapped_text() {
-    let (mut app, _) = App::new("~/p".into(), 100);
+    let (mut app, _) = App::new("/p".into(), "~/p".into(), 100);
     // Wrapping at the spaces needs more rows than the characters alone would fill.
     let path = "/home/user/Pictures/Summer2024 Holiday_in_the_Alps_July_2024 IMG_20240712_183015_edited.jpg";
     app.notify("Image is already local", path, false);
@@ -983,7 +1004,7 @@ mod tests {
 
   #[test]
   fn cuts_short_notifications_taller_than_the_screen() {
-    let (mut app, _) = App::new("~/p".into(), 100);
+    let (mut app, _) = App::new("/p".into(), "~/p".into(), 100);
     app.notify("Cannot open the image", "word ".repeat(100), true);
     let area = Rect::new(0, 0, 60, 5);
     let mut buffer = Buffer::empty(area);
@@ -994,7 +1015,7 @@ mod tests {
 
   #[test]
   fn notifications_wrap_within_their_borders() {
-    let (mut app, _) = App::new("~/p".into(), 100);
+    let (mut app, _) = App::new("/p".into(), "~/p".into(), 100);
     // The two words fit on one 50-column row, but not within the borders and padding.
     app.notify("Copied", format!("{} {}", "a".repeat(23), "b".repeat(24)), false);
     let area = Rect::new(0, 0, 60, 20);
@@ -1029,7 +1050,7 @@ mod tests {
 
   #[test]
   fn places_the_cursor_after_wide_characters() {
-    let (mut app, _) = App::new("~/p".into(), 100);
+    let (mut app, _) = App::new("/p".into(), "~/p".into(), 100);
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(20, 3)).unwrap();
     let mut cursor_after = |text: &str| {
       app.input.text = text.into();
