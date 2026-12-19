@@ -153,7 +153,7 @@ fn handle(
         if cancel.load(Ordering::Relaxed) {
           return Err(Cancelled.into());
         }
-        match image_skipped(&context.model, &term.text, *submitted, downloaded) {
+        match image_skipped(&context.model, &term.text, *submitted, downloaded, cancel) {
           Some(reason) => skipped.push((term.text, reason)),
           None => terms.push(term),
         }
@@ -178,7 +178,13 @@ fn handle(
 
 /// Why the search has to leave out `term`, if it is an image that cannot be used. The model keeps the features of
 /// each image it reads, so the search reads it only once.
-fn image_skipped(model: &Model, term: &str, submitted: bool, downloaded: &mut HashSet<String>) -> Option<Skipped> {
+fn image_skipped(
+  model: &Model,
+  term: &str,
+  submitted: bool,
+  downloaded: &mut HashSet<String>,
+  cancel: &AtomicBool,
+) -> Option<Skipped> {
   if is_text_query(term) {
     return None;
   }
@@ -186,7 +192,7 @@ fn image_skipped(model: &Model, term: &str, submitted: bool, downloaded: &mut Ha
   if is_http_url(image) && !submitted && !downloaded.contains(image) {
     return Some(Skipped::NotDownloaded);
   }
-  match model.query_image_features(image) {
+  match model.query_image_features(image, Some(cancel)) {
     Ok(_) => {
       if is_http_url(image) {
         downloaded.insert(image.to_string());
