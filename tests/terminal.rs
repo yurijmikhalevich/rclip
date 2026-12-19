@@ -677,14 +677,12 @@ esac
     tui.send("kitty - ./My");
     tui.wait_for("kitty - ./My Photos/");
     tui.wait_for(" My Photos/ ");
-    tui.send("\t");
-    tui.wait_for("kitty - \"./My Photos/\"");
-    // Both images start with "ca", which Tab completes, and Down selects among them.
-    tui.send("c");
+    // Tab leaves the folder's quote open, so that the rest of the first image in it is shown after the quoted path.
+    tui.send("\tc");
+    tui.wait_for("kitty - \"./My Photos/camera.jpg ");
     tui.wait_for(" camera.jpg ");
     assert!(tui.screen().contains(" cat.jpg ") && !tui.screen().contains("cats.txt"));
-    tui.send("\t");
-    tui.wait_for("kitty - \"./My Photos/ca\" ");
+    // Down selects the second image, and Enter chooses it.
     tui.send("\x1b[B\x1b[B\r");
     tui.wait_for("kitty - \"./My Photos/cat.jpg\"");
     search(&mut tui, "\r", &expected);
