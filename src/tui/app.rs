@@ -559,15 +559,19 @@ impl App {
       }
     }
     match key.code {
-      KeyCode::Tab => match self.tab_completion() {
-        Some(path) => self.complete_to(&path),
-        None => {
-          if let Some(completions) = &mut self.completions {
-            completions.selected = Some(0);
+      KeyCode::Tab => {
+        // Esc or Enter may have closed the completions.
+        let effects = if self.completions.is_none() { self.refresh_completions() } else { Vec::new() };
+        match self.tab_completion() {
+          Some(path) => self.complete_to(&path),
+          None => {
+            if let Some(completions) = &mut self.completions {
+              completions.selected = Some(0);
+            }
+            effects
           }
-          Vec::new()
         }
-      },
+      }
       KeyCode::Enter => {
         self.debounce = None;
         self.completions = None;
@@ -1321,6 +1325,10 @@ mod tests {
     assert!(shown(&app).is_some());
     app.on_key(key(KeyCode::Esc));
     assert_eq!((shown(&app), app.focus), (None, Focus::Search));
+    // Tab opens them again.
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(shown(&app), Some((vec!["./cat.jpg", "./dog.png"], Some(0))));
+    app.on_key(key(KeyCode::Esc));
     app.on_key(key(KeyCode::Esc));
     assert_eq!(app.focus, Focus::Results);
   }
