@@ -96,6 +96,53 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
 
+  apt:
+    needs: get_last_release_tag
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.get_last_release_tag.outputs.tag }}
+          # the Rust test suite builds rclip, which needs LibRaw
+          submodules: true
+      # the README's Debian and Ubuntu install commands
+      - run: |
+          sudo install -d -m 0755 /etc/apt/keyrings
+          curl -fsSL https://packages.mikhalevi.ch/signing-key.asc | sudo tee /etc/apt/keyrings/yurij-mikhalevich.asc > /dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/yurij-mikhalevich.asc] https://packages.mikhalevi.ch/deb stable main" |
+            sudo tee /etc/apt/sources.list.d/yurij-mikhalevich.list
+          sudo apt update && sudo apt install -y rclip
+      - uses: ./.github/actions/test-system-rclip
+        env:
+          HF_TOKEN: ${{ secrets.HF_READONLY_TOKEN }}
+
+  # the standalone-binary job runs the end-to-end tests on the same binary, so these check only the installation
+  rpm:
+    needs: get_last_release_tag
+    strategy:
+      matrix:
+        image: [fedora:latest, rockylinux:8, opensuse/tumbleweed]
+    runs-on: ubuntu-22.04
+    container: ${{ matrix.image }}
+    steps:
+      # the README's Fedora, RHEL, and openSUSE install commands, without sudo, since containers run as root
+      - shell: bash
+        env:
+          TAG: ${{ needs.get_last_release_tag.outputs.tag }}
+        run: |
+          if command -v zypper > /dev/null; then
+            rpm --import https://packages.mikhalevi.ch/signing-key.asc
+            zypper addrepo https://packages.mikhalevi.ch/rpm/yurij-mikhalevich.repo
+            zypper --non-interactive install rclip
+          else
+            curl -fsSL -o /etc/yum.repos.d/yurij-mikhalevich.repo https://packages.mikhalevi.ch/rpm/yurij-mikhalevich.repo
+            dnf install -y rclip
+          fi
+          [[ "$(rclip --version)" == "rclip ${TAG#v}" ]]
+
   snap:
     needs: get_last_release_tag
     strategy:
