@@ -11,11 +11,11 @@ description: |
 
   `# score  filepath`
 
-  `# 0.307  "/Users/me/images/DSC06415.JPG"`
+  `# 0.310  "/Users/me/images/DSC03514.JPG"`
 
-  `# 0.306  "/Users/me/images/DSC03514.JPG"`
+  `# 0.300  "/Users/me/images/DSC05871.JPG"`
 
-  `# 0.287  "/Users/me/images/DSC05871.JPG"`
+  `# 0.298  "/Users/me/images/DSC06415.JPG"`
 
   The snap can only search non-hidden folders in your home directory and, after `sudo snap connect rclip:removable-media`, drives under `/media`, `/run/media`, and `/mnt`. To search anywhere, install rclip from its apt or dnf repository or as a standalone binary: https://github.com/yurijmikhalevich/rclip#linux.
 version: 5.1.1
