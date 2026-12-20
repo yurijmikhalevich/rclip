@@ -79,7 +79,7 @@ Run the same commands to update it.
 
 #### Unraid
 
-In **Plugins › Install Plugin**, install
+In **Apps**, search for rclip and install it. Or, in **Plugins › Install Plugin**, install
 `https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip.plg`. Unraid updates it
 from **Plugins**. rclip keeps its model and indexes in `/mnt/user/appdata/rclip`. To keep them
 elsewhere, add a line like `DATADIR="/mnt/cache/rclip"` to `/boot/config/plugins/rclip/rclip.cfg`.
