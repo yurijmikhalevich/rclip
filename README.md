@@ -135,6 +135,15 @@ Or download and run the installer for [x64](https://github.com/yurijmikhalevich/
   ```
 </details>
 
+### Cargo
+
+```bash
+cargo install --locked rclip
+```
+
+This builds rclip from source, which needs Rust 1.100.1 or newer, a C and C++ compiler, and CMake. On x86-64, the
+ONNX Runtime the build downloads needs a CPU with AVX2.
+
 ### AI agents
 
 To teach your AI agent to use rclip, install [its skill](skills/rclip). In Claude Code:
