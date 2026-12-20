@@ -674,18 +674,3 @@ jobs:
           gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --generate-notes ${PREVIOUS_TAG:+--notes-start-tag "$PREVIOUS_TAG"} \
             ${NOTES:+--notes "$NOTES"$'\n'} --prerelease="$PRERELEASE"
-
-  brew:
-    # the formula downloads the binaries from the GitHub release
-    needs: [parse_tag, create_release]
-    if: ${{ !cancelled() && needs.create_release.result == 'success' && needs.parse_tag.outputs.is_stable_version == 'true' }}
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v6
-      - name: Setup git
-        run: |
-          git config --global user.email "zhibot.gh@gmail.com"
-          git config --global user.name "Zhi Bot"
-      - run: make release-brew
-        env:
-          GITHUB_TOKEN: ${{ secrets.ZHIBOT_GITHUB_TOKEN }}

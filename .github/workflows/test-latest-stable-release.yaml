@@ -65,9 +65,9 @@ jobs:
           echo 'eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"' >> /home/runner/.bashrc
       - run: |
           brew update
-          brew install yurijmikhalevich/tap/rclip
+          brew install rclip
           # upgrade only rclip and its dependencies to test with latest packages
-          brew upgrade $(brew deps yurijmikhalevich/tap/rclip) yurijmikhalevich/tap/rclip
+          brew upgrade $(brew deps rclip) rclip
         # overriding shell to ensure it reads `.bashrc`
         shell: bash -ieo pipefail {0}
       - uses: ./.github/actions/test-system-rclip
