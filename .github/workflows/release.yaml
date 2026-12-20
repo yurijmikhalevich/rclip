@@ -291,6 +291,25 @@ jobs:
       - run: mkdir dist && mv artifacts/*.whl dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
+  crates-io-release:
+    needs: [parse_tag, create_release]
+    # like PyPI, only stable versions: crates.io versions can't be deleted, only yanked
+    if: ${{ !cancelled() && needs.create_release.result == 'success' && needs.parse_tag.outputs.is_stable_version == 'true' }}
+    # the ONNX Runtime that `cargo publish`'s build downloads needs glibc 2.38, which Ubuntu 22.04 doesn't have
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      # builds the packaged crate first, so a crate missing a file it needs fails here instead of for its users
+      - run: cargo publish --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
   snap-build:
     needs: package
     strategy:

@@ -76,7 +76,20 @@ The snap can only search non-hidden folders in your home directory and, after
 </details>
 
 <details>
-  <summary>Alternative option (PyPI)</summary>
+  <summary>Alternative options (Cargo and PyPI)</summary>
+
+  **Cargo**
+
+  ```bash
+  cargo install --locked rclip
+  ```
+
+  This builds rclip from source, which needs Rust 1.100.1 or newer, a C and C++ compiler, CMake, pkg-config, OpenSSL's
+  development files, and glibc 2.38 or newer, such as Ubuntu 24.04. With
+  [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), `cargo binstall rclip` downloads the prebuilt binary
+  instead.
+
+  **PyPI**
 
   ```bash
   pipx install rclip  # or: uv tool install rclip
@@ -92,13 +105,7 @@ brew install rclip
 **Note:** only Apple Silicon (arm64) Macs are supported.
 
 <details>
-  <summary>Alternative options (PyPI and standalone binary)</summary>
-
-  **PyPI**
-
-  ```bash
-  pipx install rclip  # or: uv tool install rclip
-  ```
+  <summary>Alternative options (standalone binary, Cargo, and PyPI)</summary>
 
   **Standalone binary**
 
@@ -106,6 +113,22 @@ brew install rclip
   curl -fsSL https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-aarch64-apple-darwin.tar.gz | tar xz
   sudo mkdir -p /usr/local/bin
   sudo mv rclip-aarch64-apple-darwin/rclip /usr/local/bin/
+  ```
+
+  **Cargo**
+
+  ```bash
+  cargo install --locked rclip
+  ```
+
+  This builds rclip from source, which needs Rust 1.100.1 or newer, a C and C++ compiler, and CMake. With
+  [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), `cargo binstall rclip` downloads the prebuilt binary
+  instead.
+
+  **PyPI**
+
+  ```bash
+  pipx install rclip  # or: uv tool install rclip
   ```
 </details>
 
@@ -120,13 +143,23 @@ Or download and run the installer for [x64](https://github.com/yurijmikhalevich/
 **Note:** Windows 10 or newer is required.
 
 <details>
-  <summary>Alternative options (portable and PyPI)</summary>
+  <summary>Alternative options (portable, Cargo, and PyPI)</summary>
 
   **Portable**
 
   Extract [rclip-x86_64-pc-windows-msvc.zip](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-x86_64-pc-windows-msvc.zip)
   (x64) or [rclip-aarch64-pc-windows-msvc.zip](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-aarch64-pc-windows-msvc.zip)
   (ARM) and add the extracted folder to your `PATH`.
+
+  **Cargo**
+
+  ```bash
+  cargo install --locked rclip
+  ```
+
+  This builds rclip from source, which needs Rust 1.100.1 or newer, a C and C++ compiler, and CMake. With
+  [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), `cargo binstall rclip` downloads the prebuilt binary
+  instead.
 
   **PyPI**
 
