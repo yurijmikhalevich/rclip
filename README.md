@@ -81,23 +81,24 @@ In **Plugins › Install Plugin**, install
 from **Plugins**. rclip keeps its model and indexes in `/mnt/user/appdata/rclip`. To keep them
 elsewhere, add a line like `DATADIR="/mnt/cache/rclip"` to `/boot/config/plugins/rclip/rclip.cfg`.
 
-#### Snap
-
-Updates automatically:
-
-```bash
-sudo snap install rclip
-```
-
-The snap can only search non-hidden folders in your home directory and, after
-`sudo snap connect rclip:removable-media`, drives mounted under `/media`, `/run/media`, and `/mnt`.
-
 <details>
-  <summary>Moving the index from the snap to the standalone binary</summary>
+  <summary>Alternative options (Snap, Cargo, and PyPI)</summary>
+
+  **Snap**
+
+  ```bash
+  sudo snap install rclip
+  ```
+
+  It updates automatically. The snap can only search non-hidden folders in your home directory and, after
+  `sudo snap connect rclip:removable-media`, drives mounted under `/media`, `/run/media`, and `/mnt`.
+
+  <details>
+    <summary>Moving the index from the snap to another install</summary>
 
   The snap keeps its own index. If you've already searched with the snap since it updated to
   rclip 5, it has rebuilt its index for rclip 5, and you can keep it: copy it before you run the
-  standalone binary for the first time and before you remove the snap. Otherwise, there's nothing to
+  new install for the first time and before you remove the snap. Otherwise, there's nothing to
   keep, since rclip 5 rebuilds older indexes anyway. This keeps the snap if the copy fails:
 
   ```bash
@@ -105,10 +106,7 @@ The snap can only search non-hidden folders in your home directory and, after
     rm -rf ~/.local/share/rclip.partial && cp -r ~/snap/rclip/common/rclip ~/.local/share/rclip.partial &&
     mv ~/.local/share/rclip.partial ~/.local/share/rclip && sudo snap remove rclip
   ```
-</details>
-
-<details>
-  <summary>Alternative options (Cargo and PyPI)</summary>
+  </details>
 
   **Cargo**
 
