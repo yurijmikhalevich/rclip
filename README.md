@@ -29,8 +29,8 @@ rclip "an orange cat"
 ## Installation
 
 [Debian/Ubuntu](#debian-11-and-ubuntu-2004) · [Fedora/RHEL](#fedora-rhel-8-and-derivatives) ·
-[openSUSE](#opensuse-leap-156-and-tumbleweed) · [Other Linux](#other-distributions) · [Unraid](#unraid) ·
-[macOS](#macos-apple-silicon) · [Windows](#windows-10) · [Cargo/PyPI](#cargo-and-pypi) · [AI agents](#ai-agents)
+[openSUSE](#opensuse-leap-156-and-tumbleweed) · [Unraid](#unraid) · [Other Linux](#other-distributions) ·
+[macOS](#macos-apple-silicon) · [Windows](#windows-10) · [Cargo](#cargo) · [PyPI](#pypi) · [AI agents](#ai-agents)
 
 ### Linux
 
@@ -61,6 +61,13 @@ sudo zypper addrepo https://packages.mikhalevi.ch/rpm/yurij-mikhalevich.repo
 sudo zypper install rclip
 ```
 
+#### Unraid
+
+In **Apps**, search for rclip and install it, or install
+`https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip.plg` in **Plugins › Install Plugin**. Unraid
+updates it from **Plugins**. rclip keeps its model and indexes in `/mnt/user/appdata/rclip`. To keep them elsewhere,
+add a line like `DATADIR="/mnt/cache/rclip"` to `/boot/config/plugins/rclip/rclip.cfg`.
+
 #### Other distributions
 
 For any distribution with glibc 2.28 or newer, such as Ubuntu 20.04, Debian 11, RHEL 8, and later. Run the same
@@ -71,38 +78,30 @@ curl -fsSL https://github.com/yurijmikhalevich/rclip/releases/latest/download/rc
 sudo mv rclip-*-unknown-linux-gnu/rclip /usr/local/bin/
 ```
 
+#### Snap
+
+The snap can only search non-hidden folders in your home directory and, after
+`sudo snap connect rclip:removable-media`, drives mounted under `/media`, `/run/media`, and `/mnt`. It updates
+automatically.
+
+```bash
+sudo snap install rclip
+```
+
 <details>
-  <summary>Snap</summary>
+  <summary>Moving the index from the snap to another install</summary>
 
-  ```bash
-  sudo snap install rclip
-  ```
+The snap keeps its own index. If you've already searched with the snap since it updated to
+rclip 5, it has rebuilt its index for rclip 5, and you can keep it: copy it before you run the
+new install for the first time and before you remove the snap. Otherwise, there's nothing to
+keep, since rclip 5 rebuilds older indexes anyway. This keeps the snap if the copy fails:
 
-  It updates automatically. The snap can only search non-hidden folders in your home directory and, after
-  `sudo snap connect rclip:removable-media`, drives mounted under `/media`, `/run/media`, and `/mnt`.
-
-  <details>
-    <summary>Moving the index from the snap to another install</summary>
-
-  The snap keeps its own index. If you've already searched with the snap since it updated to
-  rclip 5, it has rebuilt its index for rclip 5, and you can keep it: copy it before you run the
-  new install for the first time and before you remove the snap. Otherwise, there's nothing to
-  keep, since rclip 5 rebuilds older indexes anyway. This keeps the snap if the copy fails:
-
-  ```bash
-  [ ! -e ~/.local/share/rclip ] && mkdir -p ~/.local/share &&
-    rm -rf ~/.local/share/rclip.partial && cp -r ~/snap/rclip/common/rclip ~/.local/share/rclip.partial &&
-    mv ~/.local/share/rclip.partial ~/.local/share/rclip && sudo snap remove rclip
-  ```
-  </details>
+```bash
+[ ! -e ~/.local/share/rclip ] && mkdir -p ~/.local/share &&
+  rm -rf ~/.local/share/rclip.partial && cp -r ~/snap/rclip/common/rclip ~/.local/share/rclip.partial &&
+  mv ~/.local/share/rclip.partial ~/.local/share/rclip && sudo snap remove rclip
+```
 </details>
-
-#### Unraid
-
-In **Apps**, search for rclip and install it, or install
-`https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip.plg` in **Plugins › Install Plugin**. Unraid
-updates it from **Plugins**. rclip keeps its model and indexes in `/mnt/user/appdata/rclip`. To keep them elsewhere,
-add a line like `DATADIR="/mnt/cache/rclip"` to `/boot/config/plugins/rclip/rclip.cfg`.
 
 ### macOS (Apple Silicon)
 
@@ -137,24 +136,22 @@ Or run the installer for [x64](https://github.com/yurijmikhalevich/rclip/release
   (ARM) and add the extracted folder to your `PATH`.
 </details>
 
-### Cargo and PyPI
+### Cargo
 
-<details>
-  <summary>On any supported OS</summary>
+```bash
+cargo install --locked rclip
+```
 
-  ```bash
-  cargo install --locked rclip
-  ```
+This builds rclip from source, which needs Rust 1.100.1 or newer, a C and C++ compiler, and CMake, and on Linux also
+pkg-config, OpenSSL's development files, and glibc 2.38 or newer, such as Ubuntu 24.04. With
+[cargo-binstall](https://github.com/cargo-bins/cargo-binstall), `cargo binstall rclip` downloads the prebuilt binary
+instead.
 
-  This builds rclip from source, which needs Rust 1.100.1 or newer, a C and C++ compiler, and CMake, and on Linux also
-  pkg-config, OpenSSL's development files, and glibc 2.38 or newer, such as Ubuntu 24.04. With
-  [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), `cargo binstall rclip` downloads the prebuilt binary
-  instead.
+### PyPI
 
-  ```bash
-  pipx install rclip  # or: uv tool install rclip
-  ```
-</details>
+```bash
+pipx install rclip  # or: uv tool install rclip
+```
 
 ### AI agents
 
