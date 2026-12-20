@@ -12,6 +12,10 @@ pub fn permission_error(directory: &str, symlink: Option<&str>, is_current_direc
       GitHub https://github.com/yurijmikhalevich/rclip/issues."
       .into();
   };
+  home_permission_error(&home, directory, symlink, is_current_directory)
+}
+
+fn home_permission_error(home: &str, directory: &str, symlink: Option<&str>, is_current_directory: bool) -> String {
   let directory_description = if is_current_directory { "the current directory" } else { directory };
   let path_info = match symlink {
     Some(symlink) if symlink != directory => format!("symlink {symlink} which points to {directory_description}"),
@@ -19,7 +23,17 @@ pub fn permission_error(directory: &str, symlink: Option<&str>, is_current_direc
   };
   let is_under =
     |root: &str| directory == root || directory.starts_with(&format!("{root}{}", std::path::MAIN_SEPARATOR));
-  if is_under(&home) {
+  // the home interface never grants hidden files and folders, so connecting it wouldn't help
+  let is_hidden = Path::new(directory).strip_prefix(home).is_ok_and(|relative| {
+    relative.components().any(|component| component.as_os_str().to_string_lossy().starts_with('.'))
+  });
+  if is_hidden {
+    return format!(
+      "rclip doesn't have access to {path_info}. rclip installed with snap cannot access hidden folders in the home \
+      directory. To search them, install rclip another way: https://github.com/yurijmikhalevich/rclip#linux."
+    );
+  }
+  if is_under(home) {
     return format!(
       "rclip doesn't have access to {path_info}. You can resolve this issue by running:\n\n\
       \tsudo snap connect rclip:home\n\n\
@@ -92,5 +106,13 @@ mod tests {
     std::os::unix::fs::symlink("../../srv/photos", &link).unwrap();
     let expected = directory.path().join("srv/photos");
     assert_eq!(link_target(link.to_str().unwrap()), expected.to_string_lossy());
+  }
+
+  #[test]
+  fn explains_that_hidden_folders_in_the_home_are_unreachable() {
+    let message = home_permission_error("/home/me", "/home/me/.photos/2026", None, false);
+    assert!(message.contains("cannot access hidden folders"), "{message}");
+    let message = home_permission_error("/home/me", "/home/me/photos", None, false);
+    assert!(message.contains("sudo snap connect rclip:home"), "{message}");
   }
 }
