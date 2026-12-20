@@ -9,12 +9,12 @@ license: MIT
 contents:
   - src: rclip
     dst: /usr/bin/rclip
+  # plain files, not docs, which deb packages leave out and rpm installs skip when told to skip documentation, since the
+  # notices must accompany the binary
   - src: LICENSE
     dst: /usr/share/doc/rclip/LICENSE
-    type: doc
   - src: THIRD_PARTY_NOTICES.txt
     dst: /usr/share/doc/rclip/THIRD_PARTY_NOTICES.txt
-    type: doc
 overrides:
   deb:
     depends:

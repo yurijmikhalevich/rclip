@@ -31,6 +31,8 @@ for image in debian:11 debian:13 ubuntu:20.04 ubuntu:24.04 fedora:latest rockyli
       dnf install -y rclip
     fi
     [[ "$(rclip --version)" == "rclip $1" ]]
+    # the notices that must accompany the binary
+    { dpkg -L rclip 2> /dev/null || rpm -ql rclip; } | grep -Fx /usr/share/doc/rclip/THIRD_PARTY_NOTICES.txt
   ' _ "$VERSION"
   echo "::endgroup::"
 done
