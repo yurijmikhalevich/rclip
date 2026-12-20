@@ -22,6 +22,7 @@ function sign() {
   gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 "$@" 3<<< "$PACKAGES_GPG_PASSPHRASE"
 }
 
+gpg --armor --export > "$REPO/signing-key.asc"
 mkdir -p "$REPO/deb/pool/main/r/rclip" "$REPO/rpm"
 for ARCH in amd64 arm64; do
   target=$([[ "$ARCH" == amd64 ]] && echo x86_64 || echo aarch64)-unknown-linux-gnu
