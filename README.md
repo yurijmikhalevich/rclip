@@ -15,9 +15,9 @@ rclip "an orange cat"
 # 0.287  "/Users/me/images/DSC05871.JPG"
 ```
 
-<img alt="rclip interactive UI showing a grid of orange cat photos ranked by similarity to the query &quot;an orange cat&quot;" src="https://raw.githubusercontent.com/yurijmikhalevich/rclip/main/resources/rclip-tui.webp" />
+<img alt="rclip demo: searching for &quot;an orange cat&quot;; piping JSON results for &quot;a cake&quot; into jq; previewing the top match for &quot;a person jumping in the snow&quot; and &quot;a kitten peeking from behind a brick&quot;; and searching for &quot;celebration&quot; in the interactive UI, browsing the grid of fireworks, glasses, and cakes and opening a preview, with each key press shown" src="https://raw.githubusercontent.com/yurijmikhalevich/rclip/main/resources/rclip-demo.webp" />
 
-<sub>`rclip -i`. The interactive UI needs Kitty, Ghostty, or latest iTerm2; previews (`-p`) also work in Konsole. Search and scripting work in any terminal.</sub>
+<sub>The interactive UI (`-i`) needs Kitty, Ghostty, or latest iTerm2; previews (`-p`) also work in Konsole. Search and scripting work in any terminal.</sub>
 
 ## Why rclip
 
@@ -222,8 +222,6 @@ Search the current directory with a natural-language query:
 cd photos && rclip "search query"
 ```
 
-<img alt="rclip usage demo" src="https://raw.githubusercontent.com/yurijmikhalevich/rclip/main/resources/rclip-usage.gif" width="640px" />
-
 The first run in a directory indexes its images. How long it takes depends on the number of images and your hardware:
 
 - 50,000 ImageNet images: 7 minutes on an M1 Max MacBook
@@ -314,8 +312,6 @@ Open the interactive UI and type a query:
 ```bash
 rclip --interactive
 ```
-
-<img alt="rclip interactive UI recording: launching with rclip -i, searching for &quot;a cat sleeping&quot; and then &quot;celebration&quot;, and browsing results in the grid and detail views, and downloading one, with each key press shown" src="https://raw.githubusercontent.com/yurijmikhalevich/rclip/main/resources/rclip-tui-demo.webp" />
 
 **The UI requires Kitty graphics with Unicode-placeholder support.** With an empty query it browses recently modified images, loading more as you scroll. It takes queries as the command line does, e.g. `./beach.jpg + sunset - 2:people`, without quoting multi-word text, and shows up to the 1,000 best matches. Paths and URLs are underlined: in red if the search left them out because it can't read them, and dimmed for a URL until Enter downloads its image.
 
