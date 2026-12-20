@@ -10,9 +10,9 @@ Search any folder by what its images contain. Use natural language, an example i
 cd ~/images  # rclip searches the current directory and its subdirectories
 rclip "an orange cat"
 # score  filepath
-# 0.307  "/Users/me/images/DSC06415.JPG"
-# 0.306  "/Users/me/images/DSC03514.JPG"
-# 0.287  "/Users/me/images/DSC05871.JPG"
+# 0.310  "/Users/me/images/DSC03514.JPG"
+# 0.300  "/Users/me/images/DSC05871.JPG"
+# 0.298  "/Users/me/images/DSC06415.JPG"
 ```
 
 <img alt="rclip demo: searching for &quot;an orange cat&quot;; piping JSON results for &quot;a cake&quot; into jq; previewing the top match for &quot;a person jumping in the snow&quot; and &quot;a kitten peeking from behind a brick&quot;; and searching for &quot;celebration&quot; in the interactive UI, browsing the grid of fireworks, glasses, and cakes and opening a preview, with each key press shown" src="https://raw.githubusercontent.com/yurijmikhalevich/rclip/main/resources/rclip-demo.webp" />
