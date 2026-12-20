@@ -25,7 +25,7 @@ include = [
 
 [dependencies]
 anyhow = "1"
-base64 = "0.23"
+base64 = "0.22"
 clap = { version = "4.6", features = ["derive", "wrap_help"] }
 crossbeam-channel = "0.5"
 crossterm = "0.29"
@@ -44,7 +44,7 @@ memmap2 = "0.9"
 # When upgrading ONNX Runtime, follow the dependency policy workflow in compliance/README.md.
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std"] }
 # rendered-line-info sizes notifications by how their text wraps
-ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
+ratatui = { version = "0.30", default-features = false, features = ["crossterm", "unstable-rendered-line-info"] }
 regex = "1"
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
