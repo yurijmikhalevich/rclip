@@ -128,7 +128,7 @@ jobs:
     runs-on: ubuntu-22.04
     container: ${{ matrix.image }}
     steps:
-      # the README's Fedora, RHEL, and openSUSE install commands, without sudo, since containers run as root
+      # the README's Fedora and RHEL and openSUSE install commands, without sudo, since containers run as root
       - shell: bash
         env:
           TAG: ${{ needs.get_last_release_tag.outputs.tag }}
