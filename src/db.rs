@@ -283,14 +283,17 @@ impl Db {
     visit: impl Fn(&mut S, &str, &[u8]) -> Result<()> + Sync,
   ) -> Result<Vec<S>> {
     let (start, end) = dirpath_range(path);
-    let (count, max_id): (i64, i64) = self.connection.query_row(
-      "SELECT (SELECT count(*) FROM images WHERE filepath >= ?1 AND filepath < ?2 AND deleted IS NULL),
-        (SELECT coalesce(max(id), 0) FROM images)",
-      [&start, &end],
-      |row| Ok((row.get(0)?, row.get(1)?)),
+    let max_id: i64 = self.connection.query_row("SELECT coalesce(max(id), 0) FROM images", [], |row| row.get(0))?;
+    // A directory is dense once it holds a quarter of the table and enough rows, so counting stops there; counting
+    // all of a large directory through the filepath index took a third of its scan.
+    let dense_rows = PARALLEL_SCAN_MIN_ROWS.max((max_id + 3) / 4);
+    let count: i64 = self.connection.query_row(
+      "SELECT count(*) FROM (SELECT 1 FROM images WHERE filepath >= ?1 AND filepath < ?2 AND deleted IS NULL LIMIT ?3)",
+      params![start, end, dense_rows],
+      |row| row.get(0),
     )?;
     let threads = PARALLEL_SCAN_THREADS.min(std::thread::available_parallelism().map_or(1, usize::from));
-    let dense = count >= PARALLEL_SCAN_MIN_ROWS && count * 4 >= max_id;
+    let dense = count >= dense_rows;
     let (Some(db_path), true, true) = (&self.path, dense, threads > 1) else {
       let mut state = new_state();
       let mut statement = self.connection.prepare_cached(VECTORS_SQL)?;
