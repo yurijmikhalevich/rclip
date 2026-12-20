@@ -341,7 +341,7 @@ jobs:
           git config user.email "zhibot.gh@gmail.com"
           git checkout --orphan release
           git add -A
-          git commit -m "rclip ${{ needs.parse_tag.outputs.version }}"
+          git commit -m "build: publish rclip ${{ needs.parse_tag.outputs.version }}"
           git push --force origin release:main
 
   snap-build:
