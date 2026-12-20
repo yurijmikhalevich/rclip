@@ -1,15 +1,23 @@
 name: rclip
-summary: Semantic photo search for the command line
+summary: grep for images – local, offline image search for the terminal
 description: |
-  **rclip** is a command-line semantic photo search tool powered by OpenCLIP's top-performing ViT-B/32 model. Search a local photo library with natural-language queries, similar image search, or mixed text and image queries directly from the terminal. It builds on the CLIP architecture introduced by OpenAI.
+  Search any folder by what its images contain. Use natural language, an example image, or both – without tagging, uploading, or importing your files into a photo library.
 
-  Usage: `cd photos && rclip "search query"`
+  Runs on your machine. Works over SSH. Pipes into Unix tools.
 
-  The first time you run **rclip** in a directory, it extracts features from your images to build the search index. How long this takes depends on your CPU and the number of images you search. It took about a day to process 73,000 photos on a NAS with an old Intel Celeron J3455.
+  `cd ~/images  # rclip searches the current directory and its subdirectories`
 
-  For a detailed demonstration, watch the video: https://www.youtube.com/watch?v=tAJHXOkHidw.
+  `rclip "an orange cat"`
 
-  You can also use an image as the query by passing a file path or image URL. You can also combine and subtract image and text queries. Check out the project's README on GitHub for more usage examples: https://github.com/yurijmikhalevich/rclip#readme.
+  `# score  filepath`
+
+  `# 0.307  "/Users/me/images/DSC06415.JPG"`
+
+  `# 0.306  "/Users/me/images/DSC03514.JPG"`
+
+  `# 0.287  "/Users/me/images/DSC05871.JPG"`
+
+  The snap can only search non-hidden folders in your home directory and, after `sudo snap connect rclip:removable-media`, drives under `/media`, `/run/media`, and `/mnt`. To search anywhere, install rclip from its apt or dnf repository or as a standalone binary: https://github.com/yurijmikhalevich/rclip#linux.
 version: 5.1.1
 website: https://github.com/yurijmikhalevich/rclip
 contact: yurij@mikhalevi.ch
