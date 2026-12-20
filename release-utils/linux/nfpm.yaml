@@ -1,0 +1,32 @@
+# release.sh runs nfpm in the extracted release archive of each architecture, with the variables below set
+name: rclip
+arch: ${ARCH}
+version: ${VERSION}
+maintainer: Yurij Mikhalevich <yurij@mikhalevi.ch>
+description: grep for images – local, offline image search for the terminal
+homepage: https://github.com/yurijmikhalevich/rclip
+license: MIT
+contents:
+  - src: rclip
+    dst: /usr/bin/rclip
+  - src: LICENSE
+    dst: /usr/share/doc/rclip/LICENSE
+    type: doc
+  - src: THIRD_PARTY_NOTICES.txt
+    dst: /usr/share/doc/rclip/THIRD_PARTY_NOTICES.txt
+    type: doc
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.28)
+      - libgcc-s1
+      - libstdc++6
+  # the libraries' sonames, which Fedora, RHEL, and openSUSE all provide, unlike their package names
+  rpm:
+    depends:
+      - libc.so.6(GLIBC_2.28)(64bit)
+      - libgcc_s.so.1()(64bit)
+      - libstdc++.so.6(GLIBCXX_3.4.21)(64bit)
+rpm:
+  signature:
+    key_file: ${KEY_FILE}
