@@ -94,11 +94,11 @@ elsewhere, add a line like `DATADIR="/mnt/cache/rclip"` to `/boot/config/plugins
   `sudo snap connect rclip:removable-media`, drives mounted under `/media`, `/run/media`, and `/mnt`.
 
   <details>
-    <summary>Moving the index from the snap to the standalone binary</summary>
+    <summary>Moving the index from the snap to another install</summary>
 
     The snap keeps its own index. If you've already searched with the snap since it updated to
     rclip 5, it has rebuilt its index for rclip 5, and you can keep it: copy it before you run the
-    standalone binary for the first time and before you remove the snap. Otherwise, there's nothing to
+    new install for the first time and before you remove the snap. Otherwise, there's nothing to
     keep, since rclip 5 rebuilds older indexes anyway. This keeps the snap if the copy fails:
 
     ```bash
