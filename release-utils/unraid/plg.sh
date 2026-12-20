@@ -22,7 +22,7 @@ cat <<PLG
   author="Yurij Mikhalevich"
   version="$plugin_version"
   pluginURL="$repo/releases/latest/download/rclip.plg"
-  support="$repo/issues"
+  support="https://forums.unraid.net/topic/201669-plugin-rclip-search-your-photos-by-whats-in-them/"
   project="$repo"
   readme="$repo#readme"
 >
