@@ -314,6 +314,10 @@ jobs:
     needs: [parse_tag, create_release]
     if: ${{ !cancelled() && needs.create_release.result == 'success' && needs.parse_tag.outputs.is_stable_version == 'true' }}
     runs-on: ubuntu-24.04
+    # each run force-pushes the whole packages repository, so overlapping runs would drop each other's packages
+    concurrency:
+      group: linux-packages
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6
       - uses: actions/checkout@v6
