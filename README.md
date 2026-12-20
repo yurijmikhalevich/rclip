@@ -141,7 +141,8 @@ Or download and run the installer for [x64](https://github.com/yurijmikhalevich/
 cargo install --locked rclip
 ```
 
-This builds rclip from source, which needs Rust 1.100.1 or newer, a C and C++ compiler, and CMake. With
+This builds rclip from source, which needs Rust 1.100.1 or newer, a C and C++ compiler, and CMake; on Linux, also
+pkg-config, OpenSSL's development files, and glibc 2.38 or newer, such as Ubuntu 24.04. With
 [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), `cargo binstall rclip` downloads the prebuilt binary
 instead.
 
