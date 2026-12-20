@@ -30,6 +30,38 @@ rclip "an orange cat"
 
 ### Linux
 
+The apt and dnf repositories below are signed with the key `E043 356B 7C89 0F22 D876 CCD6 15C3 5091 A370 2C41`.
+
+#### Debian and Ubuntu
+
+```bash
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://packages.mikhalevi.ch/signing-key.asc | sudo tee /etc/apt/keyrings/yurij-mikhalevich.asc > /dev/null
+echo "deb [signed-by=/etc/apt/keyrings/yurij-mikhalevich.asc] https://packages.mikhalevi.ch/deb stable main" |
+  sudo tee /etc/apt/sources.list.d/yurij-mikhalevich.list
+sudo apt update && sudo apt install rclip
+```
+
+`sudo apt upgrade` updates it. Debian 11, Ubuntu 20.04, and later are supported.
+
+#### Fedora, RHEL, and openSUSE
+
+```bash
+sudo curl -fsSL -o /etc/yum.repos.d/yurij-mikhalevich.repo https://packages.mikhalevi.ch/rpm/yurij-mikhalevich.repo
+sudo dnf install rclip
+```
+
+On openSUSE:
+
+```bash
+sudo rpm --import https://packages.mikhalevi.ch/signing-key.asc
+sudo zypper addrepo https://packages.mikhalevi.ch/rpm/yurij-mikhalevich.repo
+sudo zypper install rclip
+```
+
+`sudo dnf upgrade` or `sudo zypper update` updates it. RHEL 8 and its derivatives, current Fedora, and openSUSE Leap
+15.6 and Tumbleweed are supported.
+
 #### Standalone binary
 
 Runs on any distribution with glibc 2.28 or newer, such as Ubuntu 20.04, Debian 11, RHEL 8,

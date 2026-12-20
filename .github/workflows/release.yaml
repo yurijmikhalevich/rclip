@@ -310,6 +310,91 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
+  linux-packages:
+    needs: [parse_tag, package]
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE: ${{ github.event_name == 'push' && needs.parse_tag.outputs.is_stable_version == 'true' }}
+    outputs:
+      base: ${{ steps.base.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v6
+      # only releases add to the published repositories; other runs build them from scratch, so a run on an older
+      # commit doesn't install a newer published version
+      - if: env.RELEASE == 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: yurijmikhalevich/packages
+          path: packages
+      - id: base
+        run: |
+          mkdir -p packages
+          if [[ "$RELEASE" == true ]]; then
+            echo "sha=$(git -C packages rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apt-utils createrepo-c
+          curl -fsSL -o nfpm.tar.gz https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_x86_64.tar.gz
+          echo "494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15  nfpm.tar.gz" | sha256sum -c
+          sudo tar xzf nfpm.tar.gz -C /usr/local/bin nfpm
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: rclip-*-unknown-linux-gnu
+          merge-multiple: true
+      - env:
+          PACKAGES_GPG_PRIVATE_KEY: ${{ secrets.PACKAGES_GPG_PRIVATE_KEY }}
+          PACKAGES_GPG_PASSPHRASE: ${{ secrets.PACKAGES_GPG_PASSPHRASE }}
+        run: |
+          # runs that don't publish sign with a throwaway key, so no unreleased build carries the real signature
+          if [[ "$RELEASE" != true ]]; then
+            export GNUPGHOME PACKAGES_GPG_PRIVATE_KEY PACKAGES_GPG_PASSPHRASE=throwaway
+            GNUPGHOME=$(mktemp -d)
+            gpg --batch --pinentry-mode loopback --passphrase "$PACKAGES_GPG_PASSPHRASE" \
+              --quick-gen-key "rclip test" rsa4096 sign never
+            PACKAGES_GPG_PRIVATE_KEY=$(gpg --batch --pinentry-mode loopback --passphrase "$PACKAGES_GPG_PASSPHRASE" \
+              --armor --export-secret-keys)
+          fi
+          release-utils/linux/release.sh packages
+      # installs the x86-64 packages
+      - run: release-utils/linux/test.sh packages "$VERSION"
+        env:
+          VERSION: ${{ needs.parse_tag.outputs.version }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-packages
+          path: |
+            packages
+            !packages/.git
+          include-hidden-files: true
+          if-no-files-found: error
+
+  linux-packages-release:
+    needs: [parse_tag, create_release, linux-packages]
+    if: ${{ !cancelled() && needs.create_release.result == 'success' && needs.parse_tag.outputs.is_stable_version == 'true' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: yurijmikhalevich/packages
+          token: ${{ secrets.ZHIBOT_GITHUB_TOKEN }}
+      # a single commit replaces the history, so the packages that release.sh removes don't keep growing the repository
+      - run: |
+          git checkout --orphan release
+          git rm -rfq .
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-packages
+      # the lease fails the push if another release published since linux-packages checked the repository out
+      - env:
+          BASE: ${{ needs.linux-packages.outputs.base }}
+        run: |
+          git config user.name "Zhi Bot"
+          git config user.email "zhibot.gh@gmail.com"
+          git add -A
+          git commit -m "build: publish rclip ${{ needs.parse_tag.outputs.version }}"
+          git push --force-with-lease="main:$BASE" origin release:main
+
   snap-build:
     needs: package
     strategy:
@@ -544,14 +629,14 @@ jobs:
           { echo 'notes<<EOF'; echo "$notes"; echo EOF; } >> "$GITHUB_OUTPUT"
 
   create_release:
-    needs: [parse_tag, highlights, libraw-source, wheel-test, rhel8-test, snap-test, windows-test, unraid-plugin]
+    needs: [parse_tag, highlights, libraw-source, wheel-test, rhel8-test, snap-test, windows-test, unraid-plugin, linux-packages]
     # A job is skipped when a job it needs fails, so every package's test must have succeeded. Only the
     # MSIs are skipped on purpose, for pre-releases.
     if: >-
       github.event_name == 'push' && !cancelled() &&
       needs.libraw-source.result == 'success' && needs.wheel-test.result == 'success' &&
       needs.rhel8-test.result == 'success' && needs.snap-test.result == 'success' &&
-      needs.unraid-plugin.result == 'success' &&
+      needs.unraid-plugin.result == 'success' && needs.linux-packages.result == 'success' &&
       (needs.windows-test.result == 'success' || needs.parse_tag.outputs.is_stable_version == 'false')
     runs-on: ubuntu-22.04
     permissions:
