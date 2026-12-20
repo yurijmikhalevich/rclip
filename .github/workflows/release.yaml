@@ -295,7 +295,8 @@ jobs:
     needs: [parse_tag, create_release]
     # like PyPI, only stable versions: crates.io versions can't be deleted, only yanked
     if: ${{ !cancelled() && needs.create_release.result == 'success' && needs.parse_tag.outputs.is_stable_version == 'true' }}
-    runs-on: ubuntu-22.04
+    # the ONNX Runtime that `cargo publish`'s build downloads needs glibc 2.38, which Ubuntu 22.04 doesn't have
+    runs-on: ubuntu-24.04
     permissions:
       id-token: write
     steps:
