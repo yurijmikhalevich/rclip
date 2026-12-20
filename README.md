@@ -313,6 +313,8 @@ Open the interactive UI and type a query:
 rclip --interactive
 ```
 
+<img alt="rclip interactive UI showing a grid of orange cat photos ranked by similarity to the query &quot;an orange cat&quot;, with the shortcut bar below" src="https://raw.githubusercontent.com/yurijmikhalevich/rclip/main/resources/rclip-tui.webp" />
+
 **The UI requires Kitty graphics with Unicode-placeholder support.** With an empty query it browses recently modified images, loading more as you scroll. It takes queries as the command line does, e.g. `./beach.jpg + sunset - 2:people`, without quoting multi-word text, and shows up to the 1,000 best matches. Paths and URLs are underlined: in red if the search left them out because it can't read them, and dimmed for a URL until Enter downloads its image.
 
 <details>
