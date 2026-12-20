@@ -10,6 +10,18 @@ repository = "https://github.com/yurijmikhalevich/rclip"
 readme = "README.md"
 keywords = ["image-search", "clip", "semantic-search", "photography", "cli"]
 categories = ["command-line-utilities", "multimedia::images"]
+# the source build needs only LibRaw's sources, headers and licenses, not the repository's media, CI or tests
+include = [
+  "/build.rs",
+  "/src",
+  "/LICENSE",
+  "/README.md",
+  "/vendor/libraw/COPYRIGHT",
+  "/vendor/libraw/LICENSE.*",
+  "/vendor/libraw/internal",
+  "/vendor/libraw/libraw",
+  "/vendor/libraw/src",
+]
 
 [dependencies]
 anyhow = "1"
