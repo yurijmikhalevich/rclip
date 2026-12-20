@@ -28,12 +28,15 @@ rclip "an orange cat"
 
 ## Installation
 
+[Debian/Ubuntu](#debian-11-and-ubuntu-2004) · [Fedora/RHEL](#fedora-rhel-8-and-derivatives) ·
+[openSUSE](#opensuse-leap-156-and-tumbleweed) · [Other Linux](#other-distributions) · [Unraid](#unraid) ·
+[macOS](#macos-apple-silicon) · [Windows](#windows-10) · [Cargo/PyPI](#cargo-and-pypi) · [AI agents](#ai-agents)
+
 ### Linux
 
-The apt, dnf, and zypper repositories below are signed with the key
-`E043 356B 7C89 0F22 D876 CCD6 15C3 5091 A370 2C41`.
+The apt, dnf, and zypper repositories are signed with the key `E043 356B 7C89 0F22 D876 CCD6 15C3 5091 A370 2C41`.
 
-#### Debian and Ubuntu
+#### Debian 11+ and Ubuntu 20.04+
 
 ```bash
 sudo install -d -m 0755 /etc/apt/keyrings
@@ -43,19 +46,14 @@ echo "deb [signed-by=/etc/apt/keyrings/yurij-mikhalevich.asc] https://packages.m
 sudo apt update && sudo apt install rclip
 ```
 
-`sudo apt upgrade` updates it. Debian 11, Ubuntu 20.04, and later are supported.
-
-#### Fedora and RHEL
+#### Fedora, RHEL 8+, and derivatives
 
 ```bash
 sudo curl -fsSL -o /etc/yum.repos.d/yurij-mikhalevich.repo https://packages.mikhalevi.ch/rpm/yurij-mikhalevich.repo
 sudo dnf install rclip
 ```
 
-`sudo dnf upgrade` updates it. Current Fedora and RHEL 8 or later, including derivatives such as Rocky Linux, are
-supported.
-
-#### openSUSE
+#### openSUSE Leap 15.6 and Tumbleweed
 
 ```bash
 sudo rpm --import https://packages.mikhalevi.ch/signing-key.asc
@@ -63,31 +61,18 @@ sudo zypper addrepo https://packages.mikhalevi.ch/rpm/yurij-mikhalevich.repo
 sudo zypper install rclip
 ```
 
-`sudo zypper update` updates it. openSUSE Leap 15.6 and Tumbleweed are supported.
+#### Other distributions
 
-#### Standalone binary
-
-Runs on any distribution with glibc 2.28 or newer, such as Ubuntu 20.04, Debian 11, RHEL 8,
-Fedora 29, and later:
+For any distribution with glibc 2.28 or newer, such as Ubuntu 20.04, Debian 11, RHEL 8, and later. Run the same
+commands to update it:
 
 ```bash
 curl -fsSL https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-$(uname -m)-unknown-linux-gnu.tar.gz | tar xz
 sudo mv rclip-*-unknown-linux-gnu/rclip /usr/local/bin/
 ```
 
-Run the same commands to update it.
-
-#### Unraid
-
-In **Apps**, search for rclip and install it. Or, in **Plugins › Install Plugin**, install
-`https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip.plg`. Unraid updates it
-from **Plugins**. rclip keeps its model and indexes in `/mnt/user/appdata/rclip`. To keep them
-elsewhere, add a line like `DATADIR="/mnt/cache/rclip"` to `/boot/config/plugins/rclip/rclip.cfg`.
-
 <details>
-  <summary>Alternative options (Snap, Cargo, and PyPI)</summary>
-
-  **Snap**
+  <summary>Snap</summary>
 
   ```bash
   sudo snap install rclip
@@ -110,91 +95,61 @@ elsewhere, add a line like `DATADIR="/mnt/cache/rclip"` to `/boot/config/plugins
     mv ~/.local/share/rclip.partial ~/.local/share/rclip && sudo snap remove rclip
   ```
   </details>
-
-  **Cargo**
-
-  ```bash
-  cargo install --locked rclip
-  ```
-
-  This builds rclip from source, which needs Rust 1.100.1 or newer, a C and C++ compiler, CMake, pkg-config, OpenSSL's
-  development files, and glibc 2.38 or newer, such as Ubuntu 24.04. With
-  [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), `cargo binstall rclip` downloads the prebuilt binary
-  instead.
-
-  **PyPI**
-
-  ```bash
-  pipx install rclip  # or: uv tool install rclip
-  ```
 </details>
 
-### macOS
+#### Unraid
+
+In **Apps**, search for rclip and install it, or install
+`https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip.plg` in **Plugins › Install Plugin**. Unraid
+updates it from **Plugins**. rclip keeps its model and indexes in `/mnt/user/appdata/rclip`. To keep them elsewhere,
+add a line like `DATADIR="/mnt/cache/rclip"` to `/boot/config/plugins/rclip/rclip.cfg`.
+
+### macOS (Apple Silicon)
 
 ```bash
 brew install rclip
 ```
 
-**Note:** only Apple Silicon (arm64) Macs are supported.
-
 <details>
-  <summary>Alternative options (standalone binary, Cargo, and PyPI)</summary>
-
-  **Standalone binary**
+  <summary>Standalone binary</summary>
 
   ```bash
   curl -fsSL https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-aarch64-apple-darwin.tar.gz | tar xz
   sudo mkdir -p /usr/local/bin
   sudo mv rclip-aarch64-apple-darwin/rclip /usr/local/bin/
   ```
-
-  **Cargo**
-
-  ```bash
-  cargo install --locked rclip
-  ```
-
-  This builds rclip from source, which needs Rust 1.100.1 or newer, a C and C++ compiler, and CMake. With
-  [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), `cargo binstall rclip` downloads the prebuilt binary
-  instead.
-
-  **PyPI**
-
-  ```bash
-  pipx install rclip  # or: uv tool install rclip
-  ```
 </details>
 
-### Windows
+### Windows 10+
 
 ```powershell
 scoop install rclip
 ```
 
-Or download and run the installer for [x64](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-x64.msi) or [ARM](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-arm64.msi).
-
-**Note:** Windows 10 or newer is required.
+Or run the installer for [x64](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-x64.msi) or
+[ARM](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-arm64.msi).
 
 <details>
-  <summary>Alternative options (portable, Cargo, and PyPI)</summary>
-
-  **Portable**
+  <summary>Portable</summary>
 
   Extract [rclip-x86_64-pc-windows-msvc.zip](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-x86_64-pc-windows-msvc.zip)
   (x64) or [rclip-aarch64-pc-windows-msvc.zip](https://github.com/yurijmikhalevich/rclip/releases/latest/download/rclip-aarch64-pc-windows-msvc.zip)
   (ARM) and add the extracted folder to your `PATH`.
+</details>
 
-  **Cargo**
+### Cargo and PyPI
+
+<details>
+  <summary>On any supported OS</summary>
 
   ```bash
   cargo install --locked rclip
   ```
 
-  This builds rclip from source, which needs Rust 1.100.1 or newer, a C and C++ compiler, and CMake. With
+  This builds rclip from source, which needs Rust 1.100.1 or newer, a C and C++ compiler, and CMake, and on Linux also
+  pkg-config, OpenSSL's development files, and glibc 2.38 or newer, such as Ubuntu 24.04. With
   [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), `cargo binstall rclip` downloads the prebuilt binary
   instead.
-
-  **PyPI**
 
   ```bash
   pipx install rclip  # or: uv tool install rclip
