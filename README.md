@@ -96,16 +96,16 @@ elsewhere, add a line like `DATADIR="/mnt/cache/rclip"` to `/boot/config/plugins
   <details>
     <summary>Moving the index from the snap to another install</summary>
 
-    The snap keeps its own index. If you've already searched with the snap since it updated to
-    rclip 5, it has rebuilt its index for rclip 5, and you can keep it: copy it before you run the
-    new install for the first time and before you remove the snap. Otherwise, there's nothing to
-    keep, since rclip 5 rebuilds older indexes anyway. This keeps the snap if the copy fails:
+  The snap keeps its own index. If you've already searched with the snap since it updated to
+  rclip 5, it has rebuilt its index for rclip 5, and you can keep it: copy it before you run the
+  new install for the first time and before you remove the snap. Otherwise, there's nothing to
+  keep, since rclip 5 rebuilds older indexes anyway. This keeps the snap if the copy fails:
 
-    ```bash
-    [ ! -e ~/.local/share/rclip ] && mkdir -p ~/.local/share &&
-      rm -rf ~/.local/share/rclip.partial && cp -r ~/snap/rclip/common/rclip ~/.local/share/rclip.partial &&
-      mv ~/.local/share/rclip.partial ~/.local/share/rclip && sudo snap remove rclip
-    ```
+  ```bash
+  [ ! -e ~/.local/share/rclip ] && mkdir -p ~/.local/share &&
+    rm -rf ~/.local/share/rclip.partial && cp -r ~/snap/rclip/common/rclip ~/.local/share/rclip.partial &&
+    mv ~/.local/share/rclip.partial ~/.local/share/rclip && sudo snap remove rclip
+  ```
   </details>
 
   **Cargo**
