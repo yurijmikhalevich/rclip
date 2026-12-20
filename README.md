@@ -138,11 +138,12 @@ Or download and run the installer for [x64](https://github.com/yurijmikhalevich/
 ### Cargo
 
 ```bash
-cargo binstall rclip
+cargo install --locked rclip
 ```
 
-[cargo-binstall](https://github.com/cargo-bins/cargo-binstall) downloads the prebuilt binary. To build from source
-instead, run `cargo install --locked rclip`, which needs Rust 1.100.1 or newer, a C and C++ compiler, and CMake.
+This builds rclip from source, which needs Rust 1.100.1 or newer, a C and C++ compiler, and CMake. With
+[cargo-binstall](https://github.com/cargo-bins/cargo-binstall), `cargo binstall rclip` downloads the prebuilt binary
+instead.
 
 ### AI agents
 
