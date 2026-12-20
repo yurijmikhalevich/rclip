@@ -356,17 +356,10 @@ jobs:
               --armor --export-secret-keys)
           fi
           release-utils/linux/release.sh packages
-      # the oldest and newest releases of each family the README lists, installing the x86-64 packages
-      - env:
+      # installs the x86-64 packages
+      - run: release-utils/linux/test.sh packages "$VERSION"
+        env:
           VERSION: ${{ needs.parse_tag.outputs.version }}
-        run: |
-          for image in debian:11 debian:13 ubuntu:20.04 ubuntu:24.04 fedora:latest rockylinux:8 rockylinux:9 \
-            opensuse/leap:15.6 opensuse/tumbleweed; do
-            echo "::group::$image"
-            docker run --rm -e VERSION -v "$PWD/packages:/repo:ro" -v "$PWD/release-utils/linux/test.sh:/test.sh:ro" \
-              "$image" bash /test.sh
-            echo "::endgroup::"
-          done
       - uses: actions/upload-artifact@v7
         with:
           name: linux-packages

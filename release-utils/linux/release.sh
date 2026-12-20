@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # Adds the .deb and .rpm packages of the release's Linux binaries to the apt and dnf repositories in the checkout of
-# https://github.com/yurijmikhalevich/packages at $1, keeping the newest few versions, and signs them.
+# https://github.com/yurijmikhalevich/packages at $1, keeping the newest few versions, and signs them. It also writes
+# the signing key and the dnf and zypper repository file that the README's install commands download.
 # Needs the release's rclip-*-unknown-linux-gnu.tar.gz in the current directory, nfpm, apt-ftparchive, createrepo_c,
 # and the signing key in PACKAGES_GPG_PRIVATE_KEY and PACKAGES_GPG_PASSPHRASE.
 
@@ -24,6 +25,15 @@ function sign() {
 
 gpg --armor --export > "$REPO/signing-key.asc"
 mkdir -p "$REPO/deb/pool/main/r/rclip" "$REPO/rpm"
+cat > "$REPO/rpm/yurij-mikhalevich.repo" << 'EOF'
+[yurij-mikhalevich]
+name=Yurij Mikhalevich's packages
+baseurl=https://packages.mikhalevi.ch/rpm
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=https://packages.mikhalevi.ch/signing-key.asc
+EOF
 for ARCH in amd64 arm64; do
   target=$([[ "$ARCH" == amd64 ]] && echo x86_64 || echo aarch64)-unknown-linux-gnu
   tar xzf "rclip-$target.tar.gz"
