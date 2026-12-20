@@ -27,6 +27,7 @@ pub fn decode(data: &[u8], max_pixels: Option<u64>, min_side: Option<u32>) -> Re
   // Gray becomes RGB; channels past the third, such as alpha, are dropped.
   let pixels: Vec<u8> = decoded
     .data_u8()
+    .map_err(ImageError::decode)?
     .chunks_exact(channels)
     .flat_map(|pixel| if channels < 3 { [pixel[0]; 3] } else { [pixel[0], pixel[1], pixel[2]] })
     .collect();
