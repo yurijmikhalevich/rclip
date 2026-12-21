@@ -13,7 +13,6 @@ output=$(realpath -m "$1")
 work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 if [[ ${OS:-} == Windows_NT ]]; then
-  python=python
   # Without a generator, CMake picks the newest Visual Studio, which needs no developer shell. The architecture is the
   # one rclip builds for, and the static runtime is what ONNX Runtime's build.py sets with --enable_msvc_static_runtime.
   [[ $(rustc -vV) == *"host: aarch64"* ]] && arch=ARM64 || arch=x64
@@ -21,10 +20,20 @@ if [[ ${OS:-} == Windows_NT ]]; then
     -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
     -DONNX_USE_MSVC_STATIC_RUNTIME=ON -Dprotobuf_MSVC_STATIC_RUNTIME=ON -DABSL_MSVC_STATIC_RUNTIME=ON)
 else
-  python=python3
   platform=(-G Ninja)
 fi
-"$python" -I "$(dirname "$0")/fetch_onnxruntime_source.py" "$work/source"
+# ONNX Runtime 1.31.0. Git checks everything it fetches against the commit's hash, and checks the files out as they
+# are committed, with LF line endings, on Windows too.
+git init -q "$work/source"
+git -C "$work/source" config core.autocrlf false
+git -C "$work/source" config core.eol lf
+for attempt in 1 2 3; do
+  git -C "$work/source" fetch -q --depth 1 https://github.com/microsoft/onnxruntime 402979ac1bef89dcd55add41eaa7277c407599eb &&
+    break
+  [[ $attempt == 3 ]] && exit 1
+  sleep 15
+done
+git -C "$work/source" checkout -q FETCH_HEAD
 # The DISABLE options leave out what rclip's models don't use: traditional ML and text generation
 # operators, data types other than dense numeric tensors, models with external data, and GPU
 # discovery. The client package build doesn't keep idle threads spinning, as in ort's prebuilt
