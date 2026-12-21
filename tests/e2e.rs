@@ -584,23 +584,14 @@ const CORE_ML_PACKAGE: [&str; 2] = [
 ];
 const COMPILED_CORE_ML_MODEL: &str = "ViT-B-32-256-datacomp_s34b_b86k/visual.mlmodelc";
 
-/// The files that rclip downloads into an empty data directory, sorted.
-fn model_files() -> Vec<&'static str> {
-  let mut files = [&WEIGHTS[..], &NOTICES].concat();
-  if cfg!(target_os = "macos") {
-    files.extend(CORE_ML_PACKAGE);
-  }
-  files.sort();
-  files
-}
-
 /// A temporary directory inside the data directory, which a confined rclip can reach, unlike `/tmp`.
 fn tempdir() -> tempfile::TempDir {
   tempfile::tempdir_in(datadir()).unwrap()
 }
 
 /// A stand-in for the Hugging Face Hub that has rclip's model and a file that rclip never needs.
-/// Every file it serves contains its own path.
+/// Every file it serves contains its own path, so the model files fail their SHA-256 check. The notices are listed
+/// first, so they download before rclip stops at the first model file.
 struct FakeHub {
   endpoint: String,
   downloads: Arc<Mutex<Vec<String>>>,
@@ -616,7 +607,7 @@ impl FakeHub {
     let log = Arc::clone(&downloads);
     let authorizations = Arc::new(Mutex::new(Vec::new()));
     let authorization_log = Arc::clone(&authorizations);
-    let siblings: Vec<_> = [&WEIGHTS[..], &NOTICES, &CORE_ML_PACKAGE, &["another-model/visual.onnx"]]
+    let siblings: Vec<_> = [&NOTICES[..], &WEIGHTS, &CORE_ML_PACKAGE, &["another-model/visual.onnx"]]
       .concat()
       .iter()
       .map(|file| serde_json::json!({ "rfilename": file, "size": file.len() }))
@@ -635,8 +626,9 @@ impl FakeHub {
         });
         authorization_log.lock().unwrap().push(authorization.unwrap_or_default());
         let path = request.split(' ').nth(1).unwrap_or_default();
-        let body = match path.strip_prefix("/yurijmikhalevich/rclip-models/resolve/main/") {
-          Some(file) => {
+        let file = path.strip_prefix("/yurijmikhalevich/rclip-models/resolve/").and_then(|path| path.split_once('/'));
+        let body = match file {
+          Some((_revision, file)) => {
             log.lock().unwrap().push(file.to_string());
             file
           }
@@ -676,12 +668,15 @@ fn assert_downloaded(datadir: &Path, files: &[&str]) {
 }
 
 #[test]
-fn downloads_the_model_files_missing_from_the_data_directory() {
+fn rejects_a_model_file_that_fails_its_sha256_check() {
   let hub = FakeHub::start();
   let datadir = tempdir();
   hub.rclip(datadir.path());
-  assert_eq!(hub.downloads(), model_files());
-  assert_downloaded(datadir.path(), &model_files());
+  let mut downloads = [&NOTICES[..], &[VISUAL]].concat();
+  downloads.sort();
+  assert_eq!(hub.downloads(), downloads);
+  assert_downloaded(datadir.path(), &NOTICES);
+  assert!(!datadir.path().join(VISUAL).exists());
   // HF_TOKEN authenticates the requests, which raises Hugging Face's rate limits
   assert!(hub.authorizations.lock().unwrap().iter().all(|authorization| authorization == "Bearer token"));
 }

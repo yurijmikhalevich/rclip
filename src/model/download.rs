@@ -5,14 +5,39 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use indicatif::{ProgressBar, ProgressStyle};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 const REPO_ID: &str = "yurijmikhalevich/rclip-models";
+/// Downloads come from a fixed commit, so a later push to the repository reaches no released rclip.
+const REVISION: &str = "17b9d07433aad73f70d338d8a1c7a4cef83887e0";
 pub const MODEL_SUBDIR: &str = "ViT-B-32-256-datacomp_s34b_b86k";
 const VISUAL_ONNX: &str = "visual.onnx";
 const TEXTUAL_ONNX: &str = "textual.onnx";
 const VISUAL_COREML: &str = "visual.mlpackage";
 const TOKENIZER_VOCAB: &str = "tokenizer/bpe_simple_vocab_16e6.txt.gz";
 const LEGAL_FILES: &[&str] = &["LICENSE", "OPENAI-CLIP-MIT.txt", "README.md", "THIRD_PARTY_NOTICES.md"];
+/// Protects the files that rclip, ONNX Runtime and Core ML parse; the legal files are only stored.
+const SHA256: &[(&str, &str)] = &[
+  ("ViT-B-32-256-datacomp_s34b_b86k/textual.onnx", "ee267cd64f0f77362670ae0140476ed51ee8c5a761d41636e09997f2fdddcacc"),
+  ("ViT-B-32-256-datacomp_s34b_b86k/visual.onnx", "3f7e6f94e5a34bc7ee8aba84aec0f963f56974ab405fbcd334c8e1c3f832bd2c"),
+  (
+    "ViT-B-32-256-datacomp_s34b_b86k/visual.mlpackage/Manifest.json",
+    "b20e697d5518c38b4ea061a93c2fb66850c8f503585fbda5ac101828e12f8564",
+  ),
+  (
+    "ViT-B-32-256-datacomp_s34b_b86k/visual.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+    "cba4faede8068da1d0c2a7e56cc9a5af966b2dbcb25c12e40c05ce0da42b7057",
+  ),
+  (
+    "ViT-B-32-256-datacomp_s34b_b86k/visual.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
+    "9103b327578b2ad7ea82e999565b1956ffce85de1f350d6c7a6244d7a62db2ea",
+  ),
+  (
+    "ViT-B-32-256-datacomp_s34b_b86k/visual.mlpackage/executorch_debug_handle_mapping.json",
+    "21e560657e7abb44a009556ec5564d159836dfedd98b3c5ced5a7aa7da7e7f8c",
+  ),
+  (TOKENIZER_VOCAB, "924691ac288e54409236115652ad4aa250f48203de50a9e4722a6ecd48d6804a"),
+];
 pub const USE_ONNX_ON_MACOS_ENV_VAR: &str = "RCLIP_USE_ONNX_ON_MACOS";
 
 #[derive(Clone, Debug)]
@@ -209,7 +234,7 @@ impl Hub {
   }
 
   fn list_files(&self) -> Result<Vec<RepoFile>> {
-    let url = format!("{}/api/models/{REPO_ID}?blobs=true", self.endpoint);
+    let url = format!("{}/api/models/{REPO_ID}/revision/{REVISION}?blobs=true", self.endpoint);
     let info: RepoInfo = self
       .get(&url)
       .call()
@@ -225,7 +250,11 @@ impl Hub {
   }
 
   fn download(&self, file: &RepoFile, target: &Path, progress: &ProgressBar) -> Result<()> {
-    let url = format!("{}/{REPO_ID}/resolve/main/{}", self.endpoint, file.path);
+    let url = format!("{}/{REPO_ID}/resolve/{REVISION}/{}", self.endpoint, file.path);
+    let expected_sha256 = SHA256.iter().find(|(path, _)| *path == file.path).map(|(_, sha256)| *sha256);
+    if expected_sha256.is_none() && !LEGAL_FILES.contains(&file.path.as_str()) {
+      bail!("{url} has no known SHA-256, so it is not downloaded");
+    }
     let mut response = self.get(&url).call().with_context(|| format!("cannot download {url}"))?;
     let mut reader = response.body_mut().with_config().limit(u64::MAX).reader();
     let partial = partial_path(target);
@@ -233,18 +262,24 @@ impl Hub {
     let mut output = fs::File::create(&partial).with_context(|| format!("cannot write {}", partial.display()))?;
     let mut buffer = vec![0u8; 1 << 20];
     let mut received = 0u64;
+    let mut hasher = Sha256::new();
     loop {
       let read = reader.read(&mut buffer).with_context(|| format!("cannot download {url}"))?;
       if read == 0 {
         break;
       }
       output.write_all(&buffer[..read])?;
+      hasher.update(&buffer[..read]);
       received += read as u64;
       progress.inc(read as u64);
     }
     output.sync_all()?;
     if file.size != 0 && received != file.size {
       bail!("the download of {url} is incomplete: received {received} of {} bytes", file.size);
+    }
+    let sha256: String = hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+    if expected_sha256.is_some_and(|expected| expected != sha256) {
+      bail!("the download of {url} is corrupted or was tampered with: its SHA-256 is {sha256}");
     }
     fs::rename(&partial, target)?;
     Ok(())
