@@ -28,15 +28,15 @@ rclip "an orange cat"
 
 ## Installation
 
-[Debian/Ubuntu](#debian-11-and-ubuntu-2004) · [Fedora/RHEL](#fedora-rhel-8-and-derivatives) ·
-[openSUSE](#opensuse-leap-156-and-tumbleweed) · [Unraid](#unraid) · [Other Linux](#other-distributions) ·
-[macOS](#macos-apple-silicon) · [Windows](#windows-10) · [AI agents](#ai-agents)
+[Debian/Ubuntu/OpenMediaVault](#debian-11-ubuntu-2004-and-openmediavault) ·
+[Fedora/RHEL](#fedora-rhel-8-and-derivatives) · [openSUSE](#opensuse-leap-156-and-tumbleweed) · [Unraid](#unraid) ·
+[Other Linux](#other-distributions) · [macOS](#macos-apple-silicon) · [Windows](#windows-10) · [AI agents](#ai-agents)
 
 ### Linux
 
 The apt, dnf, and zypper repositories are signed with the key `E043 356B 7C89 0F22 D876 CCD6 15C3 5091 A370 2C41`.
 
-#### Debian 11+ and Ubuntu 20.04+
+#### Debian 11+, Ubuntu 20.04+, and OpenMediaVault
 
 ```bash
 sudo install -d -m 0755 /etc/apt/keyrings
