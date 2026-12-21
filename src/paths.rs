@@ -36,8 +36,10 @@ fn system_datadir() -> Result<PathBuf> {
 
 fn system_datadir_in(home: &Path) -> Result<PathBuf> {
   // On a Synology NAS without the User Home service, the home directory is a link to nowhere, and creating the data
-  // directory in it fails with "File exists".
-  if !home.is_dir() {
+  // directory in it fails with "File exists". Any other problem with the home directory is left to that error.
+  if let Err(error) = std::fs::metadata(home)
+    && error.kind() == std::io::ErrorKind::NotFound
+  {
     bail!("the home directory {}, where rclip keeps the model and index, doesn't exist", home.display());
   }
   Ok(if cfg!(windows) {
