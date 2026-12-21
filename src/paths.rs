@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
 pub fn datadir() -> Result<PathBuf> {
   let datadir = match std::env::var_os("RCLIP_DATADIR").filter(|value| !value.is_empty()) {
@@ -31,7 +31,15 @@ fn snap_datadir(common: &Path, home_datadir: &Path) -> Result<PathBuf> {
 }
 
 fn system_datadir() -> Result<PathBuf> {
-  let home = std::env::home_dir().context("cannot determine the home directory")?;
+  system_datadir_in(&std::env::home_dir().context("cannot determine the home directory")?)
+}
+
+fn system_datadir_in(home: &Path) -> Result<PathBuf> {
+  // On a Synology NAS without the User Home service, the home directory is a link to nowhere, and creating the data
+  // directory in it fails with "File exists".
+  if !home.is_dir() {
+    bail!("the home directory {}, where rclip keeps the model and index, doesn't exist", home.display());
+  }
   Ok(if cfg!(windows) {
     home.join("AppData").join("Roaming")
   } else if cfg!(target_os = "macos") {
@@ -44,6 +52,19 @@ fn system_datadir() -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[cfg(unix)]
+  #[test]
+  fn reports_a_home_directory_that_links_to_nowhere() {
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().join("home");
+    std::os::unix::fs::symlink(directory.path().join("missing"), &home).unwrap();
+    let error = system_datadir_in(&home).unwrap_err().to_string();
+    assert_eq!(
+      error,
+      format!("the home directory {}, where rclip keeps the model and index, doesn't exist", home.display())
+    );
+  }
 
   #[test]
   fn moves_the_data_from_the_snaps_home_directory_once() {
