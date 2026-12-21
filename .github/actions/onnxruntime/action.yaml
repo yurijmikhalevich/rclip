@@ -13,7 +13,7 @@ runs:
       with:
         # in a container, runner.temp is the host's path
         path: ~/onnxruntime
-        key: onnxruntime-${{ steps.image.outputs.name }}-${{ runner.arch }}-${{ hashFiles('scripts/build_onnxruntime.sh', 'scripts/fetch_onnxruntime_source.py') }}
+        key: onnxruntime-${{ steps.image.outputs.name }}-${{ runner.arch }}-${{ hashFiles('scripts/build_onnxruntime.sh') }}
     - name: Build ONNX Runtime
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
