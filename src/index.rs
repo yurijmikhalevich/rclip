@@ -567,7 +567,7 @@ mod tests {
     fn vector(&self, name: &str) -> f64 {
       let path = self.path(name);
       let first = crate::vector::Query::new(&[&[1.0][..], &[0.0; VECTOR_SIZE - 1]].concat());
-      let visit = |vectors: &mut Vec<f64>, filepath: &str, vector: &[u8]| {
+      let visit = |vectors: &mut Vec<f64>, filepath: &str, vector: &[u8], _: (&str, i64)| {
         if filepath == path {
           vectors.push(first.score(vector));
         }

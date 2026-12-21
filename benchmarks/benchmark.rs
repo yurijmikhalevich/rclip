@@ -100,7 +100,7 @@ fn imagenet(model: &Model, imagenet: &ImageNet, batch_size: usize) -> Result<()>
   let queries: Vec<vector::Query> =
     features.as_chunks::<VECTOR_SIZE>().0.iter().map(|class| vector::Query::new(&class.map(f64::from))).collect();
   let accuracies =
-    imagenet.index.db.scan_vectors(&imagenet.index.directory, Accuracy::default, |accuracy, filepath, vector| {
+    imagenet.index.db.scan_vectors(&imagenet.index.directory, Accuracy::default, |accuracy, filepath, vector, _| {
       let target = classes.iter().position(|(id, _)| id == image_class(filepath));
       let scores = queries.iter().map(|query| query.score(vector));
       accuracy.add(&best_classes(scores), target.context("the image belongs to an unknown class")?);

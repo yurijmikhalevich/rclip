@@ -54,7 +54,7 @@ const PARALLEL_SCAN_MIN_ROWS: i64 = 50_000;
 const PARALLEL_SCAN_THREADS: usize = 4;
 /// The single-connection scan of the images under a directory.
 const VECTORS_SQL: &str =
-  "SELECT filepath, vector FROM images WHERE filepath >= ? AND filepath < ? AND deleted IS NULL";
+  "SELECT filepath, vector, hash, size FROM images WHERE filepath >= ? AND filepath < ? AND deleted IS NULL";
 
 /// Whether a vector cache built by an incompatible model version may be discarded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -270,7 +270,7 @@ impl Db {
     Ok(statement.query_row(params![hash, size], |row| row.get(0)).optional()?)
   }
 
-  /// Calls `visit` with the path and raw vector of every indexed image under `path`, stopping at
+  /// Calls `visit` with the path, raw vector, and hash and size of every indexed image under `path`, stopping at
   /// the first error. Each scanning thread gets its own state from `new_state`; the states are
   /// returned for the caller to merge.
   ///
@@ -280,7 +280,7 @@ impl Db {
     &self,
     path: &str,
     new_state: impl Fn() -> S + Sync,
-    visit: impl Fn(&mut S, &str, &[u8]) -> Result<()> + Sync,
+    visit: impl Fn(&mut S, &str, &[u8], (&str, i64)) -> Result<()> + Sync,
   ) -> Result<Vec<S>> {
     let (start, end) = dirpath_range(path);
     let max_id: i64 = self.connection.query_row("SELECT coalesce(max(id), 0) FROM images", [], |row| row.get(0))?;
@@ -299,7 +299,8 @@ impl Db {
       let mut statement = self.connection.prepare_cached(VECTORS_SQL)?;
       let mut rows = statement.query([&start, &end])?;
       while let Some(row) = rows.next()? {
-        visit(&mut state, row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_blob()?)?;
+        let content = (row.get_ref(2)?.as_str()?, row.get(3)?);
+        visit(&mut state, row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_blob()?, content)?;
       }
       return Ok(vec![state]);
     };
@@ -316,13 +317,14 @@ impl Db {
             )?;
             connection.pragma_update(None, "mmap_size", MMAP_SIZE)?;
             let mut statement = connection.prepare(
-              "SELECT filepath, vector FROM images NOT INDEXED
+              "SELECT filepath, vector, hash, size FROM images NOT INDEXED
               WHERE id >= ?1 AND id < ?2 AND filepath >= ?3 AND filepath < ?4 AND deleted IS NULL",
             )?;
             let mut rows = statement.query(params![index * chunk, (index + 1) * chunk, start, end])?;
             let mut state = new_state();
             while let Some(row) = rows.next()? {
-              visit(&mut state, row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_blob()?)?;
+              let content = (row.get_ref(2)?.as_str()?, row.get(3)?);
+              visit(&mut state, row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_blob()?, content)?;
             }
             Ok(state)
           })
@@ -433,7 +435,7 @@ mod tests {
 
   fn vectors(db: &Db, path: &str) -> Vec<String> {
     let states = db
-      .scan_vectors(path, Vec::new, |paths: &mut Vec<String>, filepath, _| {
+      .scan_vectors(path, Vec::new, |paths: &mut Vec<String>, filepath, _, _| {
         paths.push(filepath.to_string());
         Ok(())
       })
@@ -506,7 +508,7 @@ mod tests {
       .scan_vectors(
         r"Y:\photos",
         || 0usize,
-        |count, _, _| {
+        |count, _, _, _| {
           let _: () = *count += 1;
           Ok(())
         },

@@ -440,7 +440,8 @@ fn handles_addition_and_deletion_of_images() {
   let _cleanup = Cleanup(copy.clone());
 
   let mut combined = run.output(&nested(), &["bee"]).1;
-  std::fs::copy(&bee, &copy).unwrap();
+  // Results show only one of exact copies, so this one has an extra byte.
+  std::fs::write(&copy, [std::fs::read(&bee).unwrap(), vec![0]].concat()).unwrap();
   combined += &run.output(&nested(), &["bee"]).1;
   std::fs::remove_file(&copy).unwrap();
   combined += &run.output(&nested(), &["bee"]).1;

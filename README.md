@@ -188,7 +188,7 @@ The first run in a directory indexes its images. How long it takes depends on th
 - 1.28 million ImageNet images: 3 hours on an M1 Max MacBook
 - 86,040 phone and camera photos: 10 hours on a NAS with an Intel Celeron J3455, or 1 hour 54 minutes on a NAS with an Intel Core i3-N305
 
-Later runs only index added or changed images and drop deleted ones; if nothing changed, pass `--no-indexing` (`-n`) to skip the check. To index new images ahead of time, e.g. from a nightly cron job, run `cd photos && rclip --index-only`.
+Later runs only index added or changed images and drop deleted ones; if nothing changed, pass `--no-indexing` (`-n`) to skip the check. To index new images ahead of time, e.g. from a nightly cron job, run `cd photos && rclip --index-only`. If a photo has exact copies, the results show only one of them.
 
 Video demo: https://www.youtube.com/watch?v=tAJHXOkHidw.
 

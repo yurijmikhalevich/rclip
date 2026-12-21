@@ -13,6 +13,8 @@ use crate::walk::PathFilter;
 pub struct SearchResult {
   pub filepath: String,
   pub score: f64,
+  /// The hash and size of the file, which are the same for its copies.
+  content: (String, i64),
 }
 
 /// Results rank by descending score, then by path.
@@ -98,7 +100,7 @@ impl Search<'_> {
       .scan_vectors(
         self.directory,
         || (Ranking::new(top_k), 0usize),
-        |(ranking, rows), filepath, vector| {
+        |(ranking, rows), filepath, vector, (hash, size)| {
           *rows += 1;
           if rows.is_multiple_of(4096) {
             check(cancel)?;
@@ -109,7 +111,7 @@ impl Search<'_> {
             && !self.filter.is_excluded(filepath, self.directory)
             && !excluded.contains(filepath)
           {
-            ranking.push(score, filepath);
+            ranking.push(SearchResult { filepath: filepath.to_string(), score, content: (hash.to_string(), size) });
           }
           Ok(())
         },
@@ -121,7 +123,7 @@ impl Search<'_> {
     let mut ranked = Ranking::new(top_k);
     for (ranking, _) in rankings {
       for result in ranking.into_sorted() {
-        ranked.push(result.score, &result.filepath);
+        ranked.push(result);
       }
     }
     check(cancel)?;
@@ -162,7 +164,7 @@ impl Search<'_> {
   }
 }
 
-/// Keeps the best `limit` results seen so far.
+/// Keeps the best `limit` results seen so far, with one result for all copies of an image.
 struct Ranking {
   limit: usize,
   // A max-heap under `SearchResult`'s ordering keeps the worst retained result on top.
@@ -184,14 +186,19 @@ impl Ranking {
       .is_some_and(|worst| score > worst.score || (score == worst.score && filepath < worst.filepath.as_str()))
   }
 
-  fn push(&mut self, score: f64, filepath: &str) {
-    if !self.admits(score, filepath) {
+  fn push(&mut self, result: SearchResult) {
+    if !self.admits(result.score, &result.filepath) {
       return;
     }
-    if self.heap.len() == self.limit {
+    if let Some(copy) = self.heap.iter().find(|other| other.content == result.content) {
+      if *copy <= result {
+        return;
+      }
+      self.heap.retain(|other| other.content != result.content);
+    } else if self.heap.len() == self.limit {
       self.heap.pop();
     }
-    self.heap.push(SearchResult { filepath: filepath.to_string(), score });
+    self.heap.push(result);
   }
 
   fn into_sorted(self) -> Vec<SearchResult> {
@@ -248,7 +255,7 @@ mod tests {
   }
 
   fn insert(db: &Db, path: &str, modified_at: f64, vector: &[u8]) {
-    let image = crate::db::NewImage { filepath: &native(path), modified_at, size: 1, vector, hash: "h" };
+    let image = crate::db::NewImage { filepath: &native(path), modified_at, size: 1, vector, hash: path };
     db.upsert_image(&image).unwrap();
   }
 
@@ -260,10 +267,22 @@ mod tests {
   fn ranking_keeps_the_global_top_results_with_path_tiebreaks() {
     let mut ranking = Ranking::new(3);
     for (score, path) in [(0.1, "e"), (0.9, "b"), (0.5, "c"), (0.9, "a"), (0.2, "d"), (0.5, "a2")] {
-      ranking.push(score, path);
+      ranking.push(SearchResult { filepath: path.into(), score, content: (path.into(), 1) });
     }
     let results: Vec<_> = ranking.into_sorted().into_iter().map(|result| result.filepath).collect();
     assert_eq!(results, ["a", "b", "a2"]);
+  }
+
+  #[test]
+  fn ranking_keeps_one_of_the_copies_of_an_image() {
+    let mut ranking = Ranking::new(2);
+    let images =
+      [(0.9, "b", "cat", 1), (0.9, "a", "cat", 1), (0.9, "c", "cat", 1), (0.5, "d", "dog", 1), (0.7, "e", "cat", 2)];
+    for (score, path, hash, size) in images {
+      ranking.push(SearchResult { filepath: path.into(), score, content: (hash.into(), size) });
+    }
+    let results: Vec<_> = ranking.into_sorted().into_iter().map(|result| result.filepath).collect();
+    assert_eq!(results, ["a", "e"]);
   }
 
   #[cfg(unix)]
