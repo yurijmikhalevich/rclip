@@ -18,7 +18,7 @@ description: |
   `# 0.298  "/Users/me/images/DSC06415.JPG"`
 
   The snap can only search non-hidden folders in your home directory and, after `sudo snap connect rclip:removable-media`, drives under `/media`, `/run/media`, and `/mnt`. To search anywhere, install rclip from its apt or dnf repository or as a standalone binary: https://github.com/yurijmikhalevich/rclip#linux.
-version: 5.1.4
+version: 5.1.5
 website: https://github.com/yurijmikhalevich/rclip
 contact: yurij@mikhalevi.ch
 passthrough:

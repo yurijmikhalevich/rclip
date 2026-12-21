@@ -1,6 +1,6 @@
 [package]
 name = "rclip"
-version = "5.1.4"
+version = "5.1.5"
 edition = "2024"
 rust-version = "1.99.1"
 description = "grep for images – local, offline image search for the terminal"
