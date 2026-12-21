@@ -589,6 +589,9 @@ fn tempdir() -> tempfile::TempDir {
   tempfile::tempdir_in(datadir()).unwrap()
 }
 
+/// The model repository commit that rclip downloads from.
+const MODEL_REVISION: &str = "17b9d07433aad73f70d338d8a1c7a4cef83887e0";
+
 /// A stand-in for the Hugging Face Hub that has rclip's model and a file that rclip never needs.
 /// Every file it serves contains its own path, so the model files fail their SHA-256 check. The notices are listed
 /// first, so they download before rclip stops at the first model file.
@@ -626,15 +629,17 @@ impl FakeHub {
         });
         authorization_log.lock().unwrap().push(authorization.unwrap_or_default());
         let path = request.split(' ').nth(1).unwrap_or_default();
-        let file = path.strip_prefix("/yurijmikhalevich/rclip-models/resolve/").and_then(|path| path.split_once('/'));
-        let body = match file {
-          Some((_revision, file)) => {
+        let listing_path = format!("/api/models/yurijmikhalevich/rclip-models/revision/{MODEL_REVISION}?blobs=true");
+        let file = path.strip_prefix(&format!("/yurijmikhalevich/rclip-models/resolve/{MODEL_REVISION}/"));
+        let (status, body) = match file {
+          Some(file) => {
             log.lock().unwrap().push(file.to_string());
-            file
+            ("200 OK", file)
           }
-          None => &listing,
+          None if path == listing_path => ("200 OK", listing.as_str()),
+          None => ("404 Not Found", ""),
         };
-        write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).ok();
+        write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).ok();
       }
     });
     FakeHub { endpoint, downloads, authorizations }
