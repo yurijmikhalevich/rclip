@@ -71,6 +71,7 @@ echo "rclip $version is installed."
 echo "By default, it keeps its model and indexes in /mnt/user/appdata/rclip."
 echo "To keep them elsewhere, add a line like this to $flash/rclip.cfg:"
 echo 'DATADIR="/mnt/cache/rclip"'
+echo
 ]]>
 </INLINE>
 </FILE>
