@@ -29,6 +29,11 @@ fn link_system_libraw() {
   // only LibRaw itself: its shared library loads its own dependencies, and linking those too, as its pkg-config file
   // asks, makes Homebrew's linkage check fail; cc links the C++ runtime for each platform
   println!("cargo:rustc-link-lib=raw_r");
+  if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+    // GNU ld exports the bundled libjpeg-turbo's functions, and LibRaw then calls them instead of its own libjpeg's,
+    // whose API version may differ, and fails to read the embedded previews
+    println!("cargo:rustc-link-arg=-Wl,--exclude-libs,ALL");
+  }
   cc::Build::new().cpp(true).includes(&libraw.include_paths).file("src/imaging/raw_params.cpp").compile("raw_params");
 }
 

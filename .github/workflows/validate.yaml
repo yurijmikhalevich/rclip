@@ -86,6 +86,8 @@ jobs:
             eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
             echo "PKG_CONFIG_PATH=$HOMEBREW_PREFIX/lib/pkgconfig" >> "$GITHUB_ENV"
             echo "LD_LIBRARY_PATH=$HOMEBREW_PREFIX/lib" >> "$GITHUB_ENV"
+            # Homebrew links with GNU ld, which, unlike Rust's default LLD, can export the bundled libraries' symbols
+            echo "RUSTFLAGS=-Clinker-features=-lld" >> "$GITHUB_ENV"
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends nasm
           fi
