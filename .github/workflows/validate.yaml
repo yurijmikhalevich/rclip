@@ -25,8 +25,24 @@ jobs:
       - run: cargo fmt --check
 
   # The tests are slow, so drafts and pull requests stacked on other pull requests only get linted.
-  test:
+  # Skipping this job skips the jobs that need it.
+  changes:
     if: github.event_name != 'pull_request' || (github.base_ref == 'main' && !github.event.pull_request.draft)
+    runs-on: ubuntu-22.04
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # the pull request's merge commit and its parents
+          fetch-depth: 2
+      - id: diff
+        if: github.event_name == 'pull_request'
+        run: if git diff --quiet HEAD^ -- ':!*.md'; then echo docs_only=true >> "$GITHUB_OUTPUT"; fi
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -68,9 +84,23 @@ jobs:
           cd "$RUNNER_TEMP/old-cpu"
           qemu-x86_64 -cpu Opteron_G1 "$GITHUB_WORKSPACE/target/release/rclip" cat | tee /dev/stderr | sed -n 2p | grep -F cat.jpg
 
+  # main requires the test checks, and a skipped matrix job doesn't report them, so this reports them instead.
+  test-docs-only:
+    name: test (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.docs_only == 'true'
+    strategy:
+      matrix:
+        # keep in step with the test job
+        os: [ubuntu-22.04, macos-26, windows-2022]
+    runs-on: ubuntu-22.04
+    steps:
+      - run: echo "Only Markdown files changed, skipping the tests"
+
   # Packagers such as Homebrew and Nixpkgs link the ONNX Runtime and LibRaw they ship, so this links Homebrew's.
   system-libs:
-    if: github.event_name != 'pull_request' || (github.base_ref == 'main' && !github.event.pull_request.draft)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -137,7 +167,8 @@ jobs:
       - uses: ./.github/actions/onnxruntime
 
   kitty-copy:
-    if: github.event_name != 'pull_request' || (github.base_ref == 'main' && !github.event.pull_request.draft)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     strategy:
       matrix:
         # Ubuntu 24.04 ships kitty 0.32, whose `kitten` has no `query_terminal`, while the official
