@@ -1,7 +1,7 @@
 {
   "name": "rclip",
   "displayName": "rclip",
-  "version": "5.1.5",
+  "version": "5.1.6",
   "description": "Let Claude find images by what they show, locally, with rclip",
   "author": { "name": "Yurij Mikhalevich" },
   "homepage": "https://github.com/yurijmikhalevich/rclip",
