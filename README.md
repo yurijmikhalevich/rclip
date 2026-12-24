@@ -184,7 +184,7 @@ cd photos && rclip "search query"
 
 The first run in a directory indexes its images. How long it takes depends on the number of images and your hardware:
 
-- 50,000 ImageNet images: 7 minutes on an M1 Max MacBook
+- 50,000 ImageNet images: 2 minutes 36 seconds on an M1 Max MacBook
 - 1.28 million ImageNet images: 1 hour 6 minutes on an M1 Max MacBook
 - 86,040 phone and camera photos: 10 hours on a NAS with an Intel Celeron J3455, or 1 hour 54 minutes on a NAS with an Intel Core i3-N305
 

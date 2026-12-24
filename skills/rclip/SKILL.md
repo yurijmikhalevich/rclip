@@ -35,7 +35,7 @@ Run rclip from the narrowest folder that holds the images, in a subshell so the 
 
 ## Indexing
 
-- The first run downloads the model once, which needs internet access, and indexes every image under the current directory. Speed depends on the hardware: an Apple M1 Max indexes about 50,000 images in 7 minutes, and low-power CPUs, like a NAS's, are much slower. If indexing will likely take more than a few minutes, tell the user, and consider running `rclip --index-only` there in the background, so a command timeout doesn't interrupt it, and wait for it to finish before searching.
+- The first run downloads the model once, which needs internet access, and indexes every image under the current directory. Speed depends on the hardware: an Apple M1 Max indexes 50,000 images in about 2.5 minutes, and low-power CPUs, like a NAS's, are much slower. If indexing will likely take more than a few minutes, tell the user, and consider running `rclip --index-only` there in the background, so a command timeout doesn't interrupt it, and wait for it to finish before searching.
 - The index is shared: a folder already indexed as part of a parent folder isn't indexed again.
 - Skip files with gitignore patterns, e.g. `--exclude '*.png' --exclude Archive/`. Hidden files and directories are skipped by default.
 - Don't run rclip in the home directory or a filesystem root unless the user asks: it would index every image there.
