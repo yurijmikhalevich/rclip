@@ -21,7 +21,7 @@ rclip "an orange cat"
 
 ## Why rclip
 
-- **No import.** Photo apps make you import your photos or run a server. rclip searches your folders where they already are: a local disk, an external drive, or a NAS.
+- **No import, no daemon.** Photo apps make you import your photos or run a server. rclip searches your folders where they already are: a local disk, an external drive, or a NAS. It updates its index when you run it, then exits.
 - **Nothing leaves your machine.** Unlike cloud photo search, the model runs locally and the index stays on your computer.
 - **Built for the terminal.** Use it over SSH on a headless server, pipe results into `xargs` or `feh`, or call it from scripts and AI agents with `--json`.
 - **Search by meaning.** Describe what you're looking for, give an example image, or combine both, e.g. `"./beach.jpg" + sunset - people`.
