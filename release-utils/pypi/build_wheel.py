@@ -65,6 +65,9 @@ files = {
 # pip copies everything under scripts/ into the environment's bin directory
 binary = next(path for path in package_dir.iterdir() if path.stem == "rclip")
 files[f"rclip-{version}.data/scripts/{binary.name}"] = binary.read_bytes()
+# on Windows, the shader compiler that --gpu needs next to rclip.exe
+for library in package_dir.glob("*.dll"):
+  files[f"rclip-{version}.data/scripts/{library.name}"] = library.read_bytes()
 record = [
   f"{name},sha256={base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b'=').decode()},{len(data)}"
   for name, data in files.items()
