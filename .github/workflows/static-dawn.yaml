@@ -266,8 +266,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       GH_TOKEN: ${{ github.token }}
-      RELEASE: v5.0.2
-      PR_RUN: 49204065179
+      RELEASE: v5.1.6
+      PR_RUN: 52230889819
       EXE: ${{ contains(matrix.target, 'windows') && '.exe' || '' }}
     steps:
       - uses: actions/checkout@v6
